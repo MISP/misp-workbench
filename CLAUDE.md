@@ -109,16 +109,17 @@ npm run test:e2e:ci  # Cypress headless
 
 ### Backend (`api/`)
 
-Layered architecture: **Router → Repository → SQLAlchemy Model → PostgreSQL**
+Layered architecture: **Router → Repository → storage**. Threat data (events, attributes, objects) lives in OpenSearch; everything else (users, orgs, feeds, servers, tags, …) is SQLAlchemy models in PostgreSQL.
 
 - `app/routers/` — FastAPI route definitions, one file per resource (events, attributes, feeds, servers, correlations, tasks, etc.)
 - `app/models/` — SQLAlchemy ORM models
 - `app/repositories/` — Database access logic
 - `app/schemas/` — Pydantic request/response models
 - `app/auth/` — JWT OAuth2 authentication
-- `app/dependencies.py` — FastAPI dependency injection (current user, permissions)
+- `app/auth/security.py` — current-user dependency and scope checks (`get_current_active_user`, used via `Security(..., scopes=[...])`)
 - `app/worker/tasks.py` — Celery async task definitions (server sync, feed ingestion, correlations, notifications)
-- `app/cli.py` — Admin CLI commands
+- `app/services/` — Business logic shared by routers and workers (exports, sinks, normalisation, scoring, settings, S3/OpenSearch/Redis clients)
+- `app/cli/` — Admin CLI commands (Typer app in `__main__.py`, run as `python -m app.cli`)
 
 Background jobs are enqueued to Redis via Celery and scheduled by Celery Beat (redbeat scheduler).
 
