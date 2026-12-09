@@ -3,8 +3,10 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Security, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response, StreamingResponse
 from fastapi_pagination import Page
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.auth.security import get_current_active_user
@@ -151,6 +153,43 @@ async def get_export_by_id(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Export not found"
         )
+    return db_export
+
+
+@router.patch("/exports/{export_id}", response_model=export_schemas.Export)
+async def update_export(
+    export_id: int,
+    payload: export_schemas.ExportUpdate,
+    db: Session = Depends(get_db),
+    user: user_schemas.User = Security(
+        get_current_active_user, scopes=["exports:create"]
+    ),
+):
+    """Rename an export or change its parameters; only the fields sent change.
+
+    A rename keeps the stored file. Changing what the export holds (query,
+    index, format, profile, options...) discards its file and, for an
+    incremental export, its deltas, then re-runs it: feed consumers at an old
+    cursor get a 410 and start over from the full feed. Refused with a 409
+    while a run is in progress. The schedule is edited with
+    PATCH /exports/{id}/schedule.
+    """
+    try:
+        db_export, rerun = exports_repository.update_export(
+            db, export_id=export_id, user_id=user.id, payload=payload
+        )
+    except ValidationError as e:
+        raise RequestValidationError(e.errors(include_url=False))
+    except exports_repository.ExportBusy as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    if db_export is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Export not found"
+        )
+    if rerun:
+        result = tasks.run_export.delay(db_export.id)
+        exports_repository.set_celery_task_id(db, db_export.id, result.id)
+        db.refresh(db_export)
     return db_export
 
 

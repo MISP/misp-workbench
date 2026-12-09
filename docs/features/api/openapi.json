@@ -13047,6 +13047,64 @@
           }
         }
       },
+      "patch": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Update Export",
+        "description": "Rename an export or change its parameters; only the fields sent change.\n\nA rename keeps the stored file. Changing what the export holds (query,\nindex, format, profile, options...) discards its file and, for an\nincremental export, its deltas, then re-runs it: feed consumers at an old\ncursor get a 410 and start over from the full feed. Refused with a 409\nwhile a run is in progress. The schedule is edited with\nPATCH /exports/{id}/schedule.",
+        "operationId": "update_export_exports__export_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "exports:create"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "export_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Export Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "tags": [
           "Exports"
@@ -22270,6 +22328,117 @@
         },
         "type": "object",
         "title": "ExportScheduleUpdate"
+      },
+      "ExportUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "index_target": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "attributes",
+                  "events",
+                  "indicators"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Target"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "json",
+                  "csv",
+                  "stix",
+                  "misp",
+                  "ndjson",
+                  "text",
+                  "cdb",
+                  "suricata",
+                  "zeek",
+                  "rpz"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distribution"
+          },
+          "incremental": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incremental"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "format_options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FormatOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ExportUpdate",
+        "description": "A partial edit of an export: only the fields sent change. The result is\nchecked by the same rules as a new export. The schedule has its own\nendpoint (PATCH /exports/{id}/schedule)."
       },
       "Feed": {
         "properties": {

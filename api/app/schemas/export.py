@@ -116,6 +116,49 @@ class ExportCreate(ExportBase):
         return self
 
 
+class ExportUpdate(BaseModel):
+    """A partial edit of an export: only the fields sent change. The result is
+    checked by the same rules as a new export. The schedule has its own
+    endpoint (PATCH /exports/{id}/schedule)."""
+
+    name: Optional[str] = None
+    query: Optional[str] = None
+    index_target: Optional[ExportIndexTarget] = None
+    format: Optional[ExportFormat] = None
+    distribution: Optional[int] = None
+    incremental: Optional[bool] = None
+    profile_id: Optional[int] = None
+    format_options: Optional[FormatOptions] = None
+
+    @model_validator(mode="after")
+    def _check_required(self):
+        # Fields that can be omitted but, when sent, can't be emptied.
+        for field in ("name", "query", "index_target", "format", "incremental"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} can't be null")
+        for field in ("name", "query"):
+            value = getattr(self, field)
+            if value is not None:
+                value = value.strip()
+                if not value:
+                    raise ValueError(f"{field} can't be empty")
+                setattr(self, field, value)
+        return self
+
+
+# What an export holds. Changing any of them makes its artifact, and the delta
+# chain of an incremental export, describe something else.
+CONTENT_FIELDS = (
+    "query",
+    "index_target",
+    "format",
+    "distribution",
+    "incremental",
+    "profile_id",
+    "format_options",
+)
+
+
 class ExportScheduleUpdate(BaseModel):
     # ``schedule=None`` clears the schedule (unschedule). ``schedule_enabled``
     # toggles pause/resume without changing the cadence.

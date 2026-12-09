@@ -282,6 +282,13 @@ onUnmounted(() => clearTimeout(pollTimer));
                 {{ downloadingId === item.id ? "…" : "Download" }}
               </button>
               <template v-if="canCreate">
+                <RouterLink
+                  :to="`/exports/update/${item.id}`"
+                  class="btn btn-outline-secondary btn-sm"
+                  title="Rename or change this export's parameters"
+                >
+                  Edit
+                </RouterLink>
                 <button
                   class="btn btn-outline-success btn-sm"
                   title="Re-run this export now (overwrites its file)"
