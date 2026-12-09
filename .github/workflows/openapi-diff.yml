@@ -64,17 +64,19 @@ jobs:
             else
               # Added: paths added entirely (all methods) + operations added on modified paths
               jq -r '
+                def methods: if type == "array" then .[] else keys[] end;
                 ([.paths.added // [] | .[] as $p | "ALL " + $p]) +
                 ([(.paths.modified // {}) | to_entries[] as $e
-                  | (($e.value.operations.added // {}) | keys[]) as $op
+                  | (($e.value.operations.added // []) | methods) as $op
                   | ($op | ascii_upcase) + " " + $e.key])
                 | .[]' .oasdiff/diff.json > .oasdiff/added.txt
 
               # Removed: paths deleted + operations deleted on modified paths
               jq -r '
+                def methods: if type == "array" then .[] else keys[] end;
                 ([.paths.deleted // [] | .[] as $p | "ALL " + $p]) +
                 ([(.paths.modified // {}) | to_entries[] as $e
-                  | (($e.value.operations.deleted // {}) | keys[]) as $op
+                  | (($e.value.operations.deleted // []) | methods) as $op
                   | ($op | ascii_upcase) + " " + $e.key])
                 | .[]' .oasdiff/diff.json > .oasdiff/removed.txt
 
