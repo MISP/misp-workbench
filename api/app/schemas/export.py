@@ -3,6 +3,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from app.schemas.edl import EdlTokenCreate
 from app.schemas.task import ScheduleTaskSchedule
 from app.services.exports import detection_formats
 
@@ -185,3 +186,30 @@ class Export(ExportBase):
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
     model_config = ConfigDict(from_attributes=True)
+
+
+class ExportTokenCreate(EdlTokenCreate):
+    """A URL token for one export: a name, and optionally an expiry and the
+    addresses it may be used from."""
+
+
+class ExportToken(BaseModel):
+    id: int
+    export_id: int
+    name: str
+    prefix: str
+    allowed_ips: list[str] = []
+    expires_at: Optional[datetime] = None
+    revoked_at: Optional[datetime] = None
+    last_used_at: Optional[datetime] = None
+    last_used_ip: Optional[str] = None
+    use_count: int = 0
+    created_at: datetime
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ExportTokenCreated(ExportToken):
+    # Shown once: only its hash is kept.
+    token: str
+    # Where the export is served with it, relative to the API's base URL.
+    path: str

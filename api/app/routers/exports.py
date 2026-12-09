@@ -1,3 +1,5 @@
+import logging
+import re
 from email.utils import format_datetime, parsedate_to_datetime
 from typing import Optional
 
@@ -10,10 +12,15 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.auth.security import get_current_active_user
+from app.auth.utils import role_has_scope
 from app.db.session import get_db
+from app.models import export as export_models
+from app.models import user as user_models
+from app.repositories import edls as edls_repository
 from app.repositories import exports as exports_repository
 from app.schemas import export as export_schemas
 from app.schemas import user as user_schemas
+from app.services import audit
 from app.services.exports_storage import open_export
 from app.worker import tasks
 
@@ -227,7 +234,11 @@ async def download_export(
             status_code=status.HTTP_409_CONFLICT,
             detail="Export is not ready for download",
         )
+    return await _artifact_response(request, db_export)
 
+
+async def _artifact_response(request: Request, db_export) -> Response:
+    """The stored artifact, or a 304 when the client's copy is current."""
     headers = _validators(db_export)
     if _not_modified(request, headers):
         return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
@@ -274,7 +285,13 @@ async def get_export_feed(
             status_code=status.HTTP_409_CONFLICT,
             detail="Export has not run yet",
         )
+    return await _feed_response(request, db, db_export, since)
 
+
+async def _feed_response(
+    request: Request, db: Session, db_export, since: Optional[int]
+) -> Response:
+    """An incremental export's full artifact, or its deltas since a cursor."""
     content_type, _ = DOWNLOAD_META[db_export.format]
     cursor_header = {"X-Feed-Cursor": str(db_export.cursor)}
 
@@ -335,3 +352,226 @@ async def delete_export(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Export not found"
         )
+
+
+# ── URL tokens ────────────────────────────────────────────────────────────
+
+ACTOR_EXPORT_TOKEN = "export_token"
+# A token reads the export, so handing one out takes reading it as well.
+MANAGE_TOKENS = ["exports:read", "exports:create"]
+
+
+class RedactTokens(logging.Filter):
+    """Keeps export tokens out of access logs: the URL is the credential."""
+
+    PATTERN = re.compile(r"/export/[^\s?\"/]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = self.PATTERN.sub("/export/<token>", record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                self.PATTERN.sub("/export/<token>", a) if isinstance(a, str) else a
+                for a in record.args
+            )
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(RedactTokens())
+
+
+def _audit(db, request, user, action: str, db_export, **metadata) -> None:
+    audit.record(
+        db,
+        action=action,
+        resource_type="export",
+        resource_id=db_export.id,
+        actor_user_id=user.id,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+        metadata={"name": db_export.name, **metadata},
+    )
+
+
+@router.get(
+    "/exports/{export_id}/tokens", response_model=list[export_schemas.ExportToken]
+)
+def list_export_tokens(
+    export_id: int,
+    db: Session = Depends(get_db),
+    user: user_schemas.User = Security(get_current_active_user, scopes=MANAGE_TOKENS),
+):
+    db_export = _get_owned_export(db, export_id, user.id)
+    return exports_repository.tokens_of(db, db_export)
+
+
+@router.post(
+    "/exports/{export_id}/tokens",
+    response_model=export_schemas.ExportTokenCreated,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_export_token(
+    export_id: int,
+    data: export_schemas.ExportTokenCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: user_schemas.User = Security(get_current_active_user, scopes=MANAGE_TOKENS),
+):
+    """A token for this export only, for a security tool to fetch it with a
+    plain GET at /export/{token}. Its value is in this response and nowhere
+    else: only its hash is kept."""
+    db_export = _get_owned_export(db, export_id, user.id)
+    token, value = exports_repository.create_token(db, db_export, data, user)
+    _audit(
+        db,
+        request,
+        user,
+        "export.token_created",
+        db_export,
+        token=token.prefix,
+        allowed_ips=token.allowed_ips,
+    )
+    db.commit()
+    db.refresh(token)
+    return {
+        **export_schemas.ExportToken.model_validate(token).model_dump(),
+        "token": value,
+        "path": f"/export/{value}",
+    }
+
+
+@router.delete(
+    "/exports/{export_id}/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+def revoke_export_token(
+    export_id: int,
+    token_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: user_schemas.User = Security(get_current_active_user, scopes=MANAGE_TOKENS),
+):
+    """Revoke a token: the export stops answering it at once."""
+    db_export = _get_owned_export(db, export_id, user.id)
+    token = exports_repository.get_token(db, db_export, token_id)
+    if token is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Token not found")
+    exports_repository.revoke_token(token)
+    _audit(db, request, user, "export.token_revoked", db_export, token=token.prefix)
+    db.commit()
+
+
+# ── What security tools fetch ─────────────────────────────────────────────
+
+
+def _owner_refused(db: Session, db_export) -> Optional[str]:
+    """Why the export's owner can't read it any more (their account was
+    disabled or their role lost exports:read), or None. Exports are a
+    user's own, so their tokens can't outlive the user's access."""
+    owner = db.get(user_models.User, db_export.user_id)
+    if owner is None or owner.disabled:
+        return "owner_disabled"
+    scopes = list(owner.role.scopes or []) if owner.role else []
+    if not role_has_scope(scopes, "exports:read"):
+        return "owner_scope"
+    return None
+
+
+@router.get(
+    "/export/{token}",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The export's file, or for an incremental export "
+            "with `since`, its changes"
+        },
+        304: {"description": "Unchanged since the ETag (or cursor) sent"},
+        403: {"description": "The token can't be used from this address"},
+        404: {"description": "No such token, or revoked or expired"},
+        409: {"description": "`since` sent for an export that isn't incremental"},
+        410: {"description": "`since` is out of reach: fetch the full feed again"},
+        503: {"description": "The export hasn't produced a file yet"},
+    },
+)
+async def fetch_export(
+    token: str,
+    request: Request,
+    since: Optional[int] = Query(
+        None,
+        ge=0,
+        description=(
+            "Incremental exports only: the X-Feed-Cursor of the last response, "
+            "to get only what changed since. Omit for the full file."
+        ),
+    ),
+    db: Session = Depends(get_db),
+):
+    """An export's file, for security tools that can't send an Authorization
+    header: the token in the URL is the only credential, and it opens this
+    export alone. Served from storage as /exports/{id}/download serves it
+    (ETag, 304), or as /exports/{id}/feed when the export is incremental.
+    While a run replaces the file the previous one is served."""
+    row = exports_repository.find_token(db, token)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    db_export = db.get(export_models.Export, row.export_id)
+    # The address the connection came from: uvicorn's --forwarded-allow-ips
+    # decides whether a proxy's X-Forwarded-For counts, never the client.
+    ip = request.client.host if request.client else None
+    # A token reads with its export owner's rights: it stops when they lose them.
+    reason = edls_repository.refused(row, ip) or _owner_refused(db, db_export)
+
+    def record(action: str, **metadata) -> None:
+        audit.record(
+            db,
+            action=action,
+            resource_type="export",
+            resource_id=db_export.id,
+            actor_type=ACTOR_EXPORT_TOKEN,
+            actor_credential_id=row.id,
+            ip_address=ip,
+            user_agent=request.headers.get("user-agent"),
+            metadata={"name": db_export.name, "token": row.prefix, **metadata},
+        )
+
+    if reason is not None:
+        record("export.fetch_refused", reason=reason)
+        db.commit()
+        if reason == "address":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Not from this address")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+
+    edls_repository.record_use(row, ip)
+    if since is not None and not db_export.incremental:
+        record("export.fetched", status=409)
+        db.commit()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Export is not incremental; omit since",
+        )
+    if (
+        not db_export.storage_key
+        or not db_export.checksum
+        or (db_export.incremental and db_export.cursor is None)
+    ):
+        record("export.fetched", status=503)
+        db.commit()
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The export hasn't produced a file yet",
+            headers={"Retry-After": "60"},
+        )
+
+    detail = {"since": since} if since is not None else {}
+    try:
+        if db_export.incremental:
+            response = await _feed_response(request, db, db_export, since)
+        else:
+            response = await _artifact_response(request, db_export)
+    except HTTPException as e:
+        # A cursor out of reach (410) or a missing file: audited all the same.
+        record("export.fetched", status=e.status_code, **detail)
+        db.commit()
+        raise
+    record("export.fetched", status=response.status_code, **detail)
+    db.commit()
+    return response

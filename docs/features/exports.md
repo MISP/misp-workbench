@@ -235,6 +235,73 @@ exports that have run at least once:
 <img src="../../screenshots/exports/misp-workbench-7_exports_incremental-feed-list.png#only-light" alt="Exports list with an incremental feed and its feed URL" style="max-width: 100%; height: auto;">
 <img src="../../screenshots/exports/misp-workbench-7_exports_incremental-feed-list-dark.png#only-dark" alt="Exports list with an incremental feed and its feed URL" style="max-width: 100%; height: auto;">
 
+## Security tools: fetching with a token
+
+Some SIEMs, proxies and IDS feeds can only fetch a URL: they can't send an
+`Authorization` header. Give them a **token** for one export, as firewalls
+get one for an [external dynamic list](edl.md#tokens), and they fetch it with
+a plain `GET`:
+
+```
+GET /export/{token}
+GET /export/{token}?since=CURSOR   # incremental exports
+```
+
+Create tokens with **Tokens** on the export's row, or through the API:
+
+```json
+POST /exports/{export_id}/tokens
+{
+  "name": "siem-01",
+  "allowed_ips": ["192.0.2.10", "198.51.100.0/24"],
+  "expires_at": "2027-06-30T23:59:59Z"
+}
+```
+
+The response's `path` (`/export/exp_...`), appended to the API's base URL, is
+what the tool fetches. A token:
+
+- fetches its export only, read-only: no other endpoint accepts it, and it is
+  no API key;
+- is shown once, when it is created. Only its SHA-256 is kept;
+- can expire, and can be limited to addresses or networks. Behind a reverse
+  proxy, the address is the one uvicorn sees, which honours `X-Forwarded-For`
+  only from `API_PROXY_IP`;
+- is revoked at once (`DELETE /exports/{export_id}/tokens/{token_id}`), and
+  goes with its export when the export is deleted;
+- reads with its export's owner's rights: it stops working while the owner's
+  account is disabled or their role lacks `exports:read`, and works again once
+  they regain it;
+- is audited on every use (`export.fetched`, and `export.fetch_refused` when
+  it is revoked, expired, used from elsewhere or its owner lost access). The
+  tokens list shows each token's last use, address and count.
+
+What it gets is what `/download` serves (or, for an
+[incremental feed](#incremental-feeds), what `/feed` serves, `?since=` and
+`X-Feed-Cursor` included), from storage with the same `ETag`. While a re-run
+replaces the file, the previous one is still served.
+
+```bash
+curl -s "$API/export/exp_..." > iocs.txt
+```
+
+| Status | Meaning |
+|---|---|
+| `200` | The export's file, or its changes since the cursor |
+| `304` | Unchanged since the `ETag` (or cursor) sent |
+| `403` | The token can't be used from this address |
+| `404` | No such token, or it was revoked or has expired, or the export was deleted, or its owner can no longer read it |
+| `409` | `since` sent for an export that isn't incremental |
+| `410` | `since` is older than the oldest delta kept: fetch without it |
+| `503` | The export hasn't produced a file yet (`Retry-After: 60`) |
+
+Give each tool its own token, so one can be revoked without the others.
+Tokens are kept out of the API's access log, but a proxy in front of it logs
+URLs too: keep its logs as safe as the exports, or have it redact `/export/`.
+
+Required scopes to manage tokens: `exports:read` and `exports:create`, since a
+token reads the export.
+
 ## Managing a schedule
 
 ```json
@@ -262,3 +329,7 @@ Required scopes: `exports:create`
 | `GET` | `/exports/{id}/download` | Download the stored artifact | `exports:read` |
 | `GET` | `/exports/{id}/feed` | Full feed or, with `?since=`, the deltas after a cursor (incremental exports) | `exports:read` |
 | `DELETE` | `/exports/{id}` | Delete the export (removes its schedule and file) | `exports:delete` |
+| `GET` | `/exports/{id}/tokens` | List the export's URL tokens | `exports:read`, `exports:create` |
+| `POST` | `/exports/{id}/tokens` | Create a URL token (its value is shown once) | `exports:read`, `exports:create` |
+| `DELETE` | `/exports/{id}/tokens/{token_id}` | Revoke a URL token | `exports:read`, `exports:create` |
+| `GET` | `/export/{token}` | The export, for security tools: the token is the credential | — |

@@ -92,3 +92,34 @@ class ExportDelta(Base):
     record_count = Column(Integer, nullable=False, default=0)
     file_size = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class ExportToken(Base):
+    """A read-only credential for one export, carried in its URL so security
+    tools that can't send an Authorization header can fetch it. Only its
+    sha256 is kept. The same shape as an EDL's token (``EdlToken``)."""
+
+    __tablename__ = "export_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    export_id = Column(
+        Integer,
+        ForeignKey("exports.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(255), nullable=False)
+    # The token's first characters, to tell tokens apart.
+    prefix = Column(String(16), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    # Addresses or networks it may be used from; empty: anywhere.
+    allowed_ips = Column(JSON, nullable=False, default=list)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    last_used_ip = Column(String(64), nullable=True)
+    use_count = Column(Integer, nullable=False, default=0)
+    created_by = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(DateTime(timezone=True), nullable=False)

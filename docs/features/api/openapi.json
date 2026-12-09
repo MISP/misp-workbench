@@ -13319,6 +13319,245 @@
         }
       }
     },
+    "/exports/{export_id}/tokens": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "List Export Tokens",
+        "operationId": "list_export_tokens_exports__export_id__tokens_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "exports:read",
+              "exports:create"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "export_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Export Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ExportToken"
+                  },
+                  "title": "Response List Export Tokens Exports  Export Id  Tokens Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Create Export Token",
+        "description": "A token for this export only, for a security tool to fetch it with a\nplain GET at /export/{token}. Its value is in this response and nowhere\nelse: only its hash is kept.",
+        "operationId": "create_export_token_exports__export_id__tokens_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "exports:read",
+              "exports:create"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "export_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Export Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportTokenCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportTokenCreated"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/exports/{export_id}/tokens/{token_id}": {
+      "delete": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Revoke Export Token",
+        "description": "Revoke a token: the export stops answering it at once.",
+        "operationId": "revoke_export_token_exports__export_id__tokens__token_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "exports:read",
+              "exports:create"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "export_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Export Id"
+            }
+          },
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Token Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/export/{token}": {
+      "get": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Fetch Export",
+        "description": "An export's file, for security tools that can't send an Authorization\nheader: the token in the URL is the only credential, and it opens this\nexport alone. Served from storage as /exports/{id}/download serves it\n(ETag, 304), or as /exports/{id}/feed when the export is incremental.\nWhile a run replaces the file the previous one is served.",
+        "operationId": "fetch_export_export__token__get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Incremental exports only: the X-Feed-Cursor of the last response, to get only what changed since. Omit for the full file.",
+              "title": "Since"
+            },
+            "description": "Incremental exports only: the X-Feed-Cursor of the last response, to get only what changed since. Omit for the full file."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export's file, or for an incremental export with `since`, its changes"
+          },
+          "304": {
+            "description": "Unchanged since the ETag (or cursor) sent"
+          },
+          "403": {
+            "description": "The token can't be used from this address"
+          },
+          "404": {
+            "description": "No such token, or revoked or expired"
+          },
+          "409": {
+            "description": "`since` sent for an export that isn't incremental"
+          },
+          "410": {
+            "description": "`since` is out of reach: fetch the full feed again"
+          },
+          "503": {
+            "description": "The export hasn't produced a file yet"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/edls/vendors": {
       "get": {
         "tags": [
@@ -22328,6 +22567,241 @@
         },
         "type": "object",
         "title": "ExportScheduleUpdate"
+      },
+      "ExportToken": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "export_id": {
+            "type": "integer",
+            "title": "Export Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prefix": {
+            "type": "string",
+            "title": "Prefix"
+          },
+          "allowed_ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Ips",
+            "default": []
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "last_used_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used Ip"
+          },
+          "use_count": {
+            "type": "integer",
+            "title": "Use Count",
+            "default": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "export_id",
+          "name",
+          "prefix",
+          "created_at"
+        ],
+        "title": "ExportToken"
+      },
+      "ExportTokenCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "allowed_ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Allowed Ips",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "ExportTokenCreate",
+        "description": "A URL token for one export: a name, and optionally an expiry and the\naddresses it may be used from."
+      },
+      "ExportTokenCreated": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "export_id": {
+            "type": "integer",
+            "title": "Export Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prefix": {
+            "type": "string",
+            "title": "Prefix"
+          },
+          "allowed_ips": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Ips",
+            "default": []
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "last_used_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used Ip"
+          },
+          "use_count": {
+            "type": "integer",
+            "title": "Use Count",
+            "default": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "export_id",
+          "name",
+          "prefix",
+          "created_at",
+          "token",
+          "path"
+        ],
+        "title": "ExportTokenCreated"
       },
       "ExportUpdate": {
         "properties": {
