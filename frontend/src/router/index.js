@@ -178,6 +178,7 @@ export const router = createRouter({
     { path: "/hunts/add", component: AddHunt },
     { path: "/exports", component: IndexExports },
     { path: "/exports/add", component: AddExport },
+    { path: "/exports/update/:id", component: AddExport, props: true },
     { path: "/sinks", component: IndexSinks },
     { path: "/edls", component: IndexEdls },
     { path: "/edls/:id", component: ViewEdl, props: true },

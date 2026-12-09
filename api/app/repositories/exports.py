@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from fastapi_pagination.ext.sqlalchemy import paginate
 from opensearchpy import helpers as opensearch_helpers
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -190,6 +191,92 @@ def update_export_schedule(
     db.commit()
     db.refresh(db_export)
     return db_export
+
+
+class ExportBusy(Exception):
+    """The export is running: its parameters can't change under it."""
+
+
+def update_export(
+    db: Session,
+    export_id: int,
+    user_id: int,
+    payload: export_schemas.ExportUpdate,
+) -> tuple[Optional[export_models.Export], bool]:
+    """Rename an export or change what it holds.
+
+    Returns the export (None when not found) and whether it has to re-run.
+    A rename alone keeps everything. Changing what it holds discards the
+    artifact and, for an incremental export, its deltas and cursor: they
+    describe the old parameters. The next run starts a new base, and a feed
+    consumer still at an old cursor is sent back to the full feed.
+
+    Raises pydantic.ValidationError when the result isn't a valid export,
+    and ExportBusy when content changes while a run is in progress.
+    """
+    db_export = get_export_by_id(db, export_id, user_id)
+    if db_export is None:
+        return None, False
+
+    current = {
+        field: getattr(db_export, field)
+        for field in export_schemas.ExportBase.model_fields
+    }
+    changes = payload.model_dump(exclude_unset=True)
+    merged_values = {**current, **changes}
+    content_changed = False
+
+    if any(field in changes for field in export_schemas.CONTENT_FIELDS):
+        # Same rules as a new export, applied to the result of the edit.
+        merged = export_schemas.ExportCreate(**merged_values)
+        merged_values = merged.model_dump(include=set(current))
+        # Compared in the same normalised form, so re-sending what is stored
+        # (or a value the rules would drop anyway) isn't a change.
+        stored = _normalised(current)
+        content_changed = any(
+            merged_values[field] != stored[field]
+            for field in export_schemas.CONTENT_FIELDS
+        )
+
+    if content_changed:
+        if db_export.status == "running":
+            raise ExportBusy("the export is running; edit it once the run has finished")
+        _check_profile(db, merged)
+
+    db_export.name = merged_values["name"]
+    if content_changed:
+        for field in export_schemas.CONTENT_FIELDS:
+            setattr(db_export, field, merged_values[field])
+        _discard_output(db, db_export)
+        db_export.status = "queued"
+        db_export.error = None
+
+    db.commit()
+    db.refresh(db_export)
+    return db_export, content_changed
+
+
+def _normalised(values: dict) -> dict:
+    """Stored parameters as the export rules would write them today; as stored
+    when a row predates a rule it now breaks."""
+    try:
+        return export_schemas.ExportCreate(**values).model_dump(include=set(values))
+    except ValidationError:
+        return values
+
+
+def _discard_output(db: Session, db_export: export_models.Export) -> None:
+    """Drop what the export's previous parameters produced."""
+    if db_export.storage_key:
+        delete_export_artifact(db_export.storage_key)
+    for delta in _deltas(db, db_export.id):
+        delete_export_artifact(delta.storage_key)
+        db.delete(delta)
+    db_export.storage_key = None
+    db_export.file_size = None
+    db_export.record_count = None
+    db_export.checksum = None
+    db_export.cursor = None
 
 
 def requeue_export(
@@ -382,6 +469,11 @@ def get_feed_deltas(
     """
     pending = [d for d in _deltas(db, db_export.id) if d.until > since]
     if pending and pending[0].since > since:
+        return None
+    # Behind the cursor with no delta reaching back to it: the deltas that
+    # would were pruned or discarded (an edit changed what the export holds),
+    # so "nothing new" would be a lie.
+    if not pending and db_export.cursor is not None and since < db_export.cursor:
         return None
     return pending
 

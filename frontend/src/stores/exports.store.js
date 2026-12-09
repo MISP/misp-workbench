@@ -42,6 +42,12 @@ export const useExportsStore = defineStore({
         .post(`${baseUrl}/`, payload)
         .finally(() => (this.status.creating = false));
     },
+    async update(id, payload) {
+      this.status.creating = true;
+      return await fetchWrapper
+        .patch(`${baseUrl}/${id}`, payload)
+        .finally(() => (this.status.creating = false));
+    },
     async updateSchedule(id, payload) {
       return await fetchWrapper.patch(`${baseUrl}/${id}/schedule`, payload);
     },

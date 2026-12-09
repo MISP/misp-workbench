@@ -285,6 +285,59 @@ class TestExportFeeds(ApiTester):
         exports_repository.delete_export(db, feed.id, api_tester_user.id)
         assert not os.path.exists(delta_path)
 
+    @pytest.mark.parametrize("scopes", [["exports:read", "exports:create"]])
+    def test_editing_an_incremental_feed_restarts_it(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        feed = self._export(db, api_tester_user, format="ndjson", incremental=True)
+        feed = self._run(db, feed)
+        cursor_1 = feed.cursor
+        _past_this_second()
+        _update(IP_1, {"comment": "before the edit"})
+        feed = self._run(db, feed)
+        old_deltas = exports_repository._deltas(db, feed.id)
+        assert len(old_deltas) == 1
+        old_paths = [
+            exports_storage._local_path(k)
+            for k in (feed.storage_key, old_deltas[0].storage_key)
+        ]
+        assert all(os.path.exists(p) for p in old_paths)
+        cursor_2 = feed.cursor
+
+        class _FakeResult:
+            id = "edit-task-id"
+
+        with patch("app.worker.tasks.run_export.delay", return_value=_FakeResult()):
+            response = client.patch(
+                f"/exports/{feed.id}",
+                json={"query": 'type:ip-dst AND value:"198.51.100.1"'},
+                headers={"Authorization": "Bearer " + auth_token},
+            )
+        assert response.status_code == status.HTTP_200_OK, response.json()
+
+        # What the old parameters produced is gone, files included.
+        db.refresh(feed)
+        assert feed.cursor is None
+        assert exports_repository._deltas(db, feed.id) == []
+        assert not any(os.path.exists(p) for p in old_paths)
+        assert (
+            self._feed(client, auth_token, feed.id).status_code
+            == status.HTTP_409_CONFLICT
+        )
+
+        # The re-run is a new base; consumers at an old cursor start over.
+        _past_this_second()
+        feed = self._run(db, feed)
+        full = self._feed(client, auth_token, feed.id)
+        assert sorted(_ndjson(full)) == [IP_1]
+        for old_cursor in (cursor_1, cursor_2):
+            gone = self._feed(client, auth_token, feed.id, since=old_cursor)
+            assert gone.status_code == status.HTTP_410_GONE
+        assert (
+            self._feed(client, auth_token, feed.id, since=feed.cursor).status_code
+            == status.HTTP_304_NOT_MODIFIED
+        )
+
     @pytest.mark.parametrize("scopes", [["exports:create"]])
     def test_create_validation(self, client: TestClient, auth_token: auth.Token):
         def create(**fields):

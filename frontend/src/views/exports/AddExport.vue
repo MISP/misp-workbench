@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed } from "vue";
+import { ref, reactive, computed, onMounted } from "vue";
 import { router } from "@/router";
 import {
   useExportsStore,
@@ -9,6 +9,13 @@ import {
 import LuceneQuerySyntaxHint from "@/components/misc/LuceneQuerySyntaxHint.vue";
 import ExportScheduleFields from "@/components/exports/ExportScheduleFields.vue";
 import DetectionFormatOptions from "@/components/exports/DetectionFormatOptions.vue";
+import { errorMessage } from "@/helpers/error-handler";
+
+// With an id, the page edits that export instead of creating one.
+const props = defineProps({
+  id: { type: String, default: null },
+});
+const isEdit = computed(() => props.id !== null);
 
 const exportsStore = useExportsStore();
 const toastsStore = useToastsStore();
@@ -50,6 +57,86 @@ function onProfileChange() {
 
 const scheduleModel = ref({ schedule: null, schedule_enabled: false });
 
+// ── Editing ────────────────────────────────────────────────────────────────
+const DEFAULT_FORMAT_OPTIONS = {
+  rule_action: "alert",
+  rpz_policy: "nxdomain",
+  rpz_redirect: "",
+};
+// What the export holds: changing any of these re-runs it (a rename doesn't).
+const CONTENT_FIELDS = [
+  "query",
+  "index_target",
+  "format",
+  "distribution",
+  "incremental",
+  "profile_id",
+  "format_options",
+];
+const original = ref(null);
+const loadError = ref(null);
+
+// A field's value as the API compares it: options only count for the
+// detection formats, and the redirect only for the redirect policy.
+function comparable(job, field) {
+  const value = job[field];
+  if (field === "name" || field === "query") return (value || "").trim();
+  if (field === "format_options") {
+    if (!DETECTION_FORMATS.includes(job.format)) return null;
+    const o = { ...DEFAULT_FORMAT_OPTIONS, ...(value || {}) };
+    return {
+      rule_action: o.rule_action,
+      rpz_policy: o.rpz_policy,
+      rpz_redirect: o.rpz_policy === "redirect" ? o.rpz_redirect : null,
+    };
+  }
+  return value ?? null;
+}
+
+function changed(field) {
+  return (
+    JSON.stringify(comparable(exportJob, field)) !==
+    JSON.stringify(comparable(original.value, field))
+  );
+}
+
+// Only what the user changed, so an untouched field can't trip a rule.
+const changes = computed(() => {
+  if (!original.value) return {};
+  const out = {};
+  for (const field of ["name", ...CONTENT_FIELDS]) {
+    if (changed(field)) out[field] = exportJob[field];
+  }
+  return out;
+});
+const contentChanged = computed(() =>
+  CONTENT_FIELDS.some((field) => field in changes.value),
+);
+
+onMounted(async () => {
+  if (!isEdit.value) return;
+  const data = await exportsStore.getById(props.id);
+  if (!data) {
+    loadError.value = exportsStore.status.error || "Export not found";
+    return;
+  }
+  original.value = {
+    ...data,
+    format_options: data.format_options
+      ? { ...DEFAULT_FORMAT_OPTIONS, ...data.format_options }
+      : { ...DEFAULT_FORMAT_OPTIONS },
+  };
+  if (original.value.format_options.rpz_redirect == null) {
+    original.value.format_options.rpz_redirect = "";
+  }
+  for (const field of ["name", ...CONTENT_FIELDS]) {
+    exportJob[field] =
+      field === "format_options"
+        ? { ...original.value.format_options }
+        : original.value[field];
+  }
+});
+
 const apiError = ref(null);
 
 // MISP exports build a single event, so an event distribution level is required.
@@ -64,9 +151,14 @@ const isMisp = computed(() => exportJob.format === "misp");
 
 const canSubmit = computed(
   () =>
-    exportJob.name &&
-    exportJob.query &&
-    (!isMisp.value || exportJob.distribution !== null),
+    exportJob.name?.trim() &&
+    exportJob.query?.trim() &&
+    (!isMisp.value || exportJob.distribution !== null) &&
+    (!isEdit.value ||
+      (original.value &&
+        Object.keys(changes.value).length > 0 &&
+        // The API refuses to change what a running export holds.
+        !(contentChanged.value && original.value.status === "running"))),
 );
 
 const isIndicators = computed(() => exportJob.index_target === "indicators");
@@ -115,6 +207,22 @@ function onFormatChange() {
 
 async function submit() {
   apiError.value = null;
+  if (isEdit.value) {
+    const rerun = contentChanged.value;
+    await exportsStore
+      .update(props.id, changes.value)
+      .then((response) => {
+        toastsStore.push(
+          rerun
+            ? `Export "${response.name}" updated and queued to run again.`
+            : `Export renamed to "${response.name}".`,
+          "success",
+        );
+        router.push("/exports");
+      })
+      .catch((err) => (apiError.value = errorMessage(err)));
+    return;
+  }
   await exportsStore
     .create({
       ...exportJob,
@@ -139,10 +247,20 @@ function cancel() {
 <template>
   <div class="card mx-auto" style="max-width: 720px">
     <div class="card-header border-bottom">
-      <h4 class="mb-0">New Export</h4>
+      <h4 class="mb-0">{{ isEdit ? "Edit Export" : "New Export" }}</h4>
     </div>
-    <div class="card-body">
-      <p class="text-muted mb-4">
+    <div v-if="loadError" class="card-body">
+      <div class="alert alert-danger mb-0">{{ loadError }}</div>
+    </div>
+    <div v-else-if="isEdit && !original" class="card-body text-muted">
+      Loading…
+    </div>
+    <div v-else class="card-body">
+      <p v-if="isEdit" class="text-muted mb-4">
+        Renaming keeps the stored file. Changing what the export holds runs it
+        again and replaces its file.
+      </p>
+      <p v-else class="text-muted mb-4">
         Run an OpenSearch query and store the matching IOCs as a downloadable
         file. The export runs in the background; refresh the list to track its
         progress.
@@ -303,9 +421,28 @@ function cancel() {
         </div>
       </div>
 
-      <hr />
-      <div class="mb-4">
-        <ExportScheduleFields v-model="scheduleModel" />
+      <template v-if="!isEdit">
+        <hr />
+        <div class="mb-4">
+          <ExportScheduleFields v-model="scheduleModel" />
+        </div>
+      </template>
+      <p v-else class="form-text mb-4">
+        The schedule is changed from the exports list (Edit schedule).
+      </p>
+
+      <div v-if="isEdit && contentChanged" class="alert alert-warning">
+        <template v-if="original.status === 'running'">
+          This export is running. Wait for the run to finish before changing
+          what it holds; renaming works now.
+        </template>
+        <template v-else>
+          Saving discards the current file and runs the export again.
+          <template v-if="original.incremental">
+            Its delta history is discarded too: feed consumers will be told to
+            download the full feed again.
+          </template>
+        </template>
       </div>
 
       <div v-if="apiError" class="alert alert-danger">{{ apiError }}</div>
@@ -319,7 +456,17 @@ function cancel() {
           :disabled="!canSubmit || exportsStore.status.creating"
           @click="submit"
         >
-          {{ exportsStore.status.creating ? "Queuing…" : "Create Export" }}
+          {{
+            exportsStore.status.creating
+              ? isEdit
+                ? "Saving…"
+                : "Queuing…"
+              : isEdit
+                ? contentChanged
+                  ? "Save and re-run"
+                  : "Save"
+                : "Create Export"
+          }}
         </button>
       </div>
     </div>

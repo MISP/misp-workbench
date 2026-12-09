@@ -545,6 +545,175 @@ class TestExportsResource(ApiTester):
         assert response.status_code == status.HTTP_204_NO_CONTENT
         mock_unregister.assert_called_once_with("del-uuid")
 
+    # ── PATCH /exports/{id} ───────────────────────────────────────────────────
+
+    def _completed_export(self, db: Session, user, **fields) -> export_models.Export:
+        from datetime import datetime, timezone
+
+        values = dict(
+            user_id=user.id,
+            name="Editable",
+            query="type:ip-dst",
+            index_target="attributes",
+            format="json",
+            status="completed",
+            storage_key="exports/export-edit.json",
+            file_size=42,
+            record_count=3,
+            checksum="a" * 64,
+            created_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        )
+        values.update(fields)
+        db_export = export_models.Export(**values)
+        db.add(db_export)
+        db.commit()
+        db.refresh(db_export)
+        return db_export
+
+    def _patch(self, client, token, export_id, body):
+        class _FakeResult:
+            id = "edit-task-id"
+
+        with patch(
+            "app.worker.tasks.run_export.delay", return_value=_FakeResult()
+        ) as mock_delay, patch(
+            "app.repositories.exports.delete_export_artifact"
+        ) as mock_del:
+            response = client.patch(
+                f"/exports/{export_id}",
+                json=body,
+                headers={"Authorization": "Bearer " + token},
+            )
+        return response, mock_delay, mock_del
+
+    @pytest.mark.parametrize("scopes", [["exports:create"]])
+    def test_rename_export_keeps_artifact(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        db_export = self._completed_export(db, api_tester_user)
+
+        response, mock_delay, mock_del = self._patch(
+            client, auth_token, db_export.id, {"name": "  Renamed  "}
+        )
+
+        data = response.json()
+        assert response.status_code == status.HTTP_200_OK
+        assert data["name"] == "Renamed"
+        assert data["status"] == "completed"
+        assert data["storage_key"] == "exports/export-edit.json"
+        mock_delay.assert_not_called()
+        mock_del.assert_not_called()
+
+    @pytest.mark.parametrize("scopes", [["exports:create"]])
+    def test_resending_stored_parameters_is_not_a_change(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        db_export = self._completed_export(db, api_tester_user)
+
+        response, mock_delay, _ = self._patch(
+            client,
+            auth_token,
+            db_export.id,
+            {
+                "query": "type:ip-dst",
+                "format": "json",
+                # Dropped for non-detection formats, so no change either.
+                "format_options": {"rule_action": "drop"},
+            },
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["status"] == "completed"
+        mock_delay.assert_not_called()
+
+    @pytest.mark.parametrize("scopes", [["exports:create"]])
+    def test_change_parameters_discards_artifact_and_reruns(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        db_export = self._completed_export(db, api_tester_user)
+
+        response, mock_delay, mock_del = self._patch(
+            client,
+            auth_token,
+            db_export.id,
+            {"query": "type:domain", "format": "csv", "name": "Domains"},
+        )
+
+        data = response.json()
+        assert response.status_code == status.HTTP_200_OK, data
+        assert data["name"] == "Domains"
+        assert data["query"] == "type:domain"
+        assert data["format"] == "csv"
+        assert data["status"] == "queued"
+        assert data["storage_key"] is None
+        assert data["record_count"] is None
+        assert data["checksum"] is None
+        assert data["celery_task_id"] == "edit-task-id"
+        mock_delay.assert_called_once_with(db_export.id)
+        mock_del.assert_called_once_with("exports/export-edit.json")
+
+    @pytest.mark.parametrize("scopes", [["exports:create"]])
+    def test_edit_validates_the_result(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        db_export = self._completed_export(db, api_tester_user)
+
+        cases = [
+            # MISP needs a distribution, which the stored export doesn't have.
+            {"format": "misp"},
+            # Line formats are attribute-only.
+            {"index_target": "events", "format": "text"},
+            {"name": "   "},
+            {"query": None},
+            {"format": "pdf"},
+        ]
+        for body in cases:
+            response, mock_delay, mock_del = self._patch(
+                client, auth_token, db_export.id, body
+            )
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY, (
+                body,
+                response.json(),
+            )
+            mock_delay.assert_not_called()
+            mock_del.assert_not_called()
+
+        db.refresh(db_export)
+        assert db_export.format == "json"
+        assert db_export.status == "completed"
+
+    @pytest.mark.parametrize("scopes", [["exports:create"]])
+    def test_edit_running_export(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        db_export = self._completed_export(db, api_tester_user, status="running")
+
+        response, mock_delay, _ = self._patch(
+            client, auth_token, db_export.id, {"query": "type:domain"}
+        )
+        assert response.status_code == status.HTTP_409_CONFLICT
+        mock_delay.assert_not_called()
+
+        # A rename doesn't touch what the run produces.
+        response, _, _ = self._patch(
+            client, auth_token, db_export.id, {"name": "Renamed while running"}
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json()["status"] == "running"
+
+    @pytest.mark.parametrize("scopes", [["exports:create"]])
+    def test_edit_export_not_found(self, client: TestClient, auth_token: auth.Token):
+        response, _, _ = self._patch(client, auth_token, 999999, {"name": "x"})
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.parametrize("scopes", [["exports:read"]])
+    def test_edit_export_unauthorized(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        db_export = self._completed_export(db, api_tester_user)
+        response, _, _ = self._patch(client, auth_token, db_export.id, {"name": "x"})
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
 
 class TestExportConverters:
     SAMPLE_ATTRIBUTES = [
