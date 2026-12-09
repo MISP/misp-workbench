@@ -269,9 +269,12 @@ what the tool fetches. A token:
   only from `API_PROXY_IP`;
 - is revoked at once (`DELETE /exports/{export_id}/tokens/{token_id}`), and
   goes with its export when the export is deleted;
+- reads with its export's owner's rights: it stops working while the owner's
+  account is disabled or their role lacks `exports:read`, and works again once
+  they regain it;
 - is audited on every use (`export.fetched`, and `export.fetch_refused` when
-  it is revoked, expired or used from elsewhere). The tokens list shows each
-  token's last use, address and count.
+  it is revoked, expired, used from elsewhere or its owner lost access). The
+  tokens list shows each token's last use, address and count.
 
 What it gets is what `/download` serves (or, for an
 [incremental feed](#incremental-feeds), what `/feed` serves, `?since=` and
@@ -287,7 +290,7 @@ curl -s "$API/export/exp_..." > iocs.txt
 | `200` | The export's file, or its changes since the cursor |
 | `304` | Unchanged since the `ETag` (or cursor) sent |
 | `403` | The token can't be used from this address |
-| `404` | No such token, or it was revoked or has expired, or the export was deleted |
+| `404` | No such token, or it was revoked or has expired, or the export was deleted, or its owner can no longer read it |
 | `409` | `since` sent for an export that isn't incremental |
 | `410` | `since` is older than the oldest delta kept: fetch without it |
 | `503` | The export hasn't produced a file yet (`Retry-After: 60`) |
@@ -296,7 +299,8 @@ Give each tool its own token, so one can be revoked without the others.
 Tokens are kept out of the API's access log, but a proxy in front of it logs
 URLs too: keep its logs as safe as the exports, or have it redact `/export/`.
 
-Required scopes to manage tokens: `exports:create`
+Required scopes to manage tokens: `exports:read` and `exports:create`, since a
+token reads the export.
 
 ## Managing a schedule
 
@@ -325,7 +329,7 @@ Required scopes: `exports:create`
 | `GET` | `/exports/{id}/download` | Download the stored artifact | `exports:read` |
 | `GET` | `/exports/{id}/feed` | Full feed or, with `?since=`, the deltas after a cursor (incremental exports) | `exports:read` |
 | `DELETE` | `/exports/{id}` | Delete the export (removes its schedule and file) | `exports:delete` |
-| `GET` | `/exports/{id}/tokens` | List the export's URL tokens | `exports:create` |
-| `POST` | `/exports/{id}/tokens` | Create a URL token (its value is shown once) | `exports:create` |
-| `DELETE` | `/exports/{id}/tokens/{token_id}` | Revoke a URL token | `exports:create` |
+| `GET` | `/exports/{id}/tokens` | List the export's URL tokens | `exports:read`, `exports:create` |
+| `POST` | `/exports/{id}/tokens` | Create a URL token (its value is shown once) | `exports:read`, `exports:create` |
+| `DELETE` | `/exports/{id}/tokens/{token_id}` | Revoke a URL token | `exports:read`, `exports:create` |
 | `GET` | `/export/{token}` | The export, for security tools: the token is the credential | — |

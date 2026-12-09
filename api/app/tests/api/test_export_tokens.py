@@ -13,6 +13,7 @@ from app.auth import auth
 from app.models import audit_log as audit_log_models
 from app.models import export as export_models
 from app.models import organisation as organisation_models
+from app.models import role as role_models
 from app.models import user as user_models
 from app.repositories import exports as exports_repository
 from app.routers.exports import RedactTokens
@@ -54,6 +55,22 @@ class TestExportTokens(ApiTester):
         )
         _past_this_second()
         yield
+
+    @pytest.fixture(scope="class", autouse=True)
+    def owner_can_read_exports(self, db: Session, api_tester_user):
+        # A token reads with its owner's rights, which come from their role,
+        # not from the test's JWT scopes.
+        role = role_models.Role(id=41, name="export tokens owner", scopes=["exports:*"])
+        db.add(role)
+        db.commit()
+        original_role = api_tester_user.role_id
+        api_tester_user.role_id = role.id
+        db.commit()
+        yield
+        api_tester_user.role_id = original_role
+        db.commit()
+        db.delete(role)
+        db.commit()
 
     @pytest.fixture
     def other_user_token(self, db: Session):
@@ -277,3 +294,69 @@ class TestExportTokens(ApiTester):
             for a in self._audited(db, "export.fetched")
             if a.resource_id == feed.id
         ]
+
+    @pytest.mark.parametrize("scopes", [["exports:create"]])
+    def test_minting_a_token_takes_reading_the_export(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        # Without exports:read, a token would be a way around it.
+        db_export = self._export(db, api_tester_user, name="no read")
+        headers = {"Authorization": "Bearer " + auth_token}
+        for response in (
+            client.post(
+                f"/exports/{db_export.id}/tokens", json={"name": "x"}, headers=headers
+            ),
+            client.get(f"/exports/{db_export.id}/tokens", headers=headers),
+        ):
+            assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert exports_repository.tokens_of(db, db_export) == []
+
+    @pytest.mark.parametrize("scopes", [MANAGE])
+    def test_a_token_stops_with_its_owners_access(
+        self, client: TestClient, auth_token: auth.Token, db: Session, api_tester_user
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+        db_export = self._run(
+            db, self._export(db, api_tester_user, name="owner", format="text")
+        )
+        path = client.post(
+            f"/exports/{db_export.id}/tokens", json={"name": "ids"}, headers=headers
+        ).json()["path"]
+        assert client.get(path).status_code == status.HTTP_200_OK
+
+        # Owner disabled: refused, and back once re-enabled.
+        api_tester_user.disabled = True
+        db.commit()
+        try:
+            assert client.get(path).status_code == status.HTTP_404_NOT_FOUND
+        finally:
+            api_tester_user.disabled = False
+            db.commit()
+        assert client.get(path).status_code == status.HTTP_200_OK
+
+        # Owner's role without exports:read.
+        no_read = role_models.Role(
+            id=42,
+            name="export tokens no read",
+            scopes=["exports:create"],
+        )
+        db.add(no_read)
+        db.commit()
+        original_role = api_tester_user.role_id
+        api_tester_user.role_id = no_read.id
+        db.commit()
+        try:
+            assert client.get(path).status_code == status.HTTP_404_NOT_FOUND
+        finally:
+            api_tester_user.role_id = original_role
+            db.commit()
+            db.delete(no_read)
+            db.commit()
+        assert client.get(path).status_code == status.HTTP_200_OK
+
+        reasons = [
+            a.metadata_["reason"]
+            for a in self._audited(db, "export.fetch_refused")
+            if a.resource_id == db_export.id
+        ]
+        assert sorted(reasons) == ["owner_disabled", "owner_scope"]

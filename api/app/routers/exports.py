@@ -12,8 +12,10 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.auth.security import get_current_active_user
+from app.auth.utils import role_has_scope
 from app.db.session import get_db
 from app.models import export as export_models
+from app.models import user as user_models
 from app.repositories import edls as edls_repository
 from app.repositories import exports as exports_repository
 from app.schemas import export as export_schemas
@@ -355,6 +357,8 @@ async def delete_export(
 # ── URL tokens ────────────────────────────────────────────────────────────
 
 ACTOR_EXPORT_TOKEN = "export_token"
+# A token reads the export, so handing one out takes reading it as well.
+MANAGE_TOKENS = ["exports:read", "exports:create"]
 
 
 class RedactTokens(logging.Filter):
@@ -395,9 +399,7 @@ def _audit(db, request, user, action: str, db_export, **metadata) -> None:
 def list_export_tokens(
     export_id: int,
     db: Session = Depends(get_db),
-    user: user_schemas.User = Security(
-        get_current_active_user, scopes=["exports:create"]
-    ),
+    user: user_schemas.User = Security(get_current_active_user, scopes=MANAGE_TOKENS),
 ):
     db_export = _get_owned_export(db, export_id, user.id)
     return exports_repository.tokens_of(db, db_export)
@@ -413,9 +415,7 @@ def create_export_token(
     data: export_schemas.ExportTokenCreate,
     request: Request,
     db: Session = Depends(get_db),
-    user: user_schemas.User = Security(
-        get_current_active_user, scopes=["exports:create"]
-    ),
+    user: user_schemas.User = Security(get_current_active_user, scopes=MANAGE_TOKENS),
 ):
     """A token for this export only, for a security tool to fetch it with a
     plain GET at /export/{token}. Its value is in this response and nowhere
@@ -448,9 +448,7 @@ def revoke_export_token(
     token_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    user: user_schemas.User = Security(
-        get_current_active_user, scopes=["exports:create"]
-    ),
+    user: user_schemas.User = Security(get_current_active_user, scopes=MANAGE_TOKENS),
 ):
     """Revoke a token: the export stops answering it at once."""
     db_export = _get_owned_export(db, export_id, user.id)
@@ -463,6 +461,19 @@ def revoke_export_token(
 
 
 # ── What security tools fetch ─────────────────────────────────────────────
+
+
+def _owner_refused(db: Session, db_export) -> Optional[str]:
+    """Why the export's owner can't read it any more (their account was
+    disabled or their role lost exports:read), or None. Exports are a
+    user's own, so their tokens can't outlive the user's access."""
+    owner = db.get(user_models.User, db_export.user_id)
+    if owner is None or owner.disabled:
+        return "owner_disabled"
+    scopes = list(owner.role.scopes or []) if owner.role else []
+    if not role_has_scope(scopes, "exports:read"):
+        return "owner_scope"
+    return None
 
 
 @router.get(
@@ -506,7 +517,8 @@ async def fetch_export(
     # The address the connection came from: uvicorn's --forwarded-allow-ips
     # decides whether a proxy's X-Forwarded-For counts, never the client.
     ip = request.client.host if request.client else None
-    reason = edls_repository.refused(row, ip)
+    # A token reads with its export owner's rights: it stops when they lose them.
+    reason = edls_repository.refused(row, ip) or _owner_refused(db, db_export)
 
     def record(action: str, **metadata) -> None:
         audit.record(

@@ -13329,6 +13329,7 @@
         "security": [
           {
             "OAuth2PasswordBearer": [
+              "exports:read",
               "exports:create"
             ]
           }
@@ -13381,6 +13382,7 @@
         "security": [
           {
             "OAuth2PasswordBearer": [
+              "exports:read",
               "exports:create"
             ]
           }
@@ -13441,6 +13443,7 @@
         "security": [
           {
             "OAuth2PasswordBearer": [
+              "exports:read",
               "exports:create"
             ]
           }
