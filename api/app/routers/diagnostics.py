@@ -94,6 +94,20 @@ def health(response: Response, full: bool = False):
     return {"status": "ok" if healthy else "degraded", "checks": checks}
 
 
+@router.get("/health/opensearch", tags=["Health"])
+def health_opensearch(response: Response):
+    """Unauthenticated probe of OpenSearch alone: cheap enough for the UI to
+    poll while it shows the "search backend unavailable" banner, without the
+    worker inspection `?full=true` waits on."""
+    try:
+        OpenSearchClient.cluster.health(timeout=2)
+        return {"status": "ok"}
+    except Exception as e:
+        logger.warning("Health check: opensearch unavailable: %s", e)
+        response.status_code = 503
+        return {"status": "error"}
+
+
 def _format_bytes(b):
     if b is None:
         return None
