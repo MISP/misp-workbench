@@ -51,6 +51,20 @@ export const useExportsStore = defineStore({
     async updateSchedule(id, payload) {
       return await fetchWrapper.patch(`${baseUrl}/${id}/schedule`, payload);
     },
+    async tokens(id) {
+      return await fetchWrapper.get(`${baseUrl}/${id}/tokens`);
+    },
+    /** A new URL token; its value (and URL) is in this response only. */
+    async createToken(id, token) {
+      return await fetchWrapper.post(`${baseUrl}/${id}/tokens`, token);
+    },
+    async revokeToken(id, tokenId) {
+      return await fetchWrapper.delete(`${baseUrl}/${id}/tokens/${tokenId}`);
+    },
+    /** The full URL a security tool fetches, from a token's path. */
+    urlOf(path) {
+      return `${import.meta.env.VITE_API_URL}${path}`;
+    },
     async run(id) {
       return await fetchWrapper.post(`${baseUrl}/${id}/run`);
     },

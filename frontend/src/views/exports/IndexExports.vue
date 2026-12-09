@@ -5,6 +5,7 @@ import { useExportsStore, useAuthStore, useToastsStore } from "@/stores";
 import Spinner from "@/components/misc/Spinner.vue";
 import CopyToClipboard from "@/components/misc/CopyToClipboard.vue";
 import ExportScheduleModal from "@/components/exports/ExportScheduleModal.vue";
+import ExportTokensModal from "@/components/exports/ExportTokensModal.vue";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import utc from "dayjs/plugin/utc";
@@ -47,6 +48,7 @@ function formatBytes(bytes) {
 
 const downloadingId = ref(null);
 const scheduleModalItem = ref(null);
+const tokensModalItem = ref(null);
 
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -290,6 +292,13 @@ onUnmounted(() => clearTimeout(pollTimer));
                   Edit
                 </RouterLink>
                 <button
+                  class="btn btn-outline-secondary btn-sm"
+                  title="URL tokens for security tools to fetch this export"
+                  @click="tokensModalItem = item"
+                >
+                  Tokens
+                </button>
+                <button
                   class="btn btn-outline-success btn-sm"
                   title="Re-run this export now (overwrites its file)"
                   :disabled="
@@ -340,6 +349,12 @@ onUnmounted(() => clearTimeout(pollTimer));
       </tbody>
     </table>
   </div>
+
+  <ExportTokensModal
+    v-if="tokensModalItem"
+    :export-item="tokensModalItem"
+    @close="tokensModalItem = null"
+  />
 
   <ExportScheduleModal
     v-if="scheduleModalItem"

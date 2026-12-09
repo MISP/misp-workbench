@@ -842,3 +842,68 @@ def run_export(db: Session, export_id: int) -> None:
             db_export.error = str(e)
             db_export.finished_at = datetime.now(timezone.utc)
             db.commit()
+
+
+# ── URL tokens ────────────────────────────────────────────────────────────
+#
+# What a security tool fetches an export with, at /export/{token}: one export
+# only, read-only, revocable, optionally expiring and limited to addresses.
+# Checked and recorded exactly as an EDL's token is (app.repositories.edls).
+
+EXPORT_TOKEN_PREFIX = "exp_"
+
+
+def create_token(db: Session, db_export, data: export_schemas.ExportTokenCreate, user):
+    """A new token for one export; returns it with its value, shown once."""
+    import secrets
+
+    from app.repositories.edls import hash_token
+
+    value = EXPORT_TOKEN_PREFIX + secrets.token_urlsafe(32)
+    token = export_models.ExportToken(
+        export_id=db_export.id,
+        name=data.name,
+        prefix=value[: len(EXPORT_TOKEN_PREFIX) + 8],
+        token_hash=hash_token(value),
+        allowed_ips=data.allowed_ips,
+        expires_at=data.expires_at,
+        created_by=user.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(token)
+    db.flush()
+    return token, value
+
+
+def tokens_of(db: Session, db_export) -> list:
+    return (
+        db.query(export_models.ExportToken)
+        .filter(export_models.ExportToken.export_id == db_export.id)
+        .order_by(export_models.ExportToken.created_at.desc())
+        .all()
+    )
+
+
+def get_token(db: Session, db_export, token_id: int):
+    token = db.get(export_models.ExportToken, token_id)
+    if token is None or token.export_id != db_export.id:
+        return None
+    return token
+
+
+def revoke_token(token) -> None:
+    if token.revoked_at is None:
+        token.revoked_at = datetime.now(timezone.utc)
+
+
+def find_token(db: Session, value: str):
+    """The token row for a presented token, or None."""
+    from app.repositories.edls import hash_token
+
+    if not value.startswith(EXPORT_TOKEN_PREFIX) or len(value) > 128:
+        return None
+    return (
+        db.query(export_models.ExportToken)
+        .filter(export_models.ExportToken.token_hash == hash_token(value))
+        .first()
+    )
