@@ -10305,6 +10305,27 @@
         }
       }
     },
+    "/health/opensearch": {
+      "get": {
+        "tags": [
+          "Diagnostics",
+          "Health"
+        ],
+        "summary": "Health Opensearch",
+        "description": "Unauthenticated probe of OpenSearch alone: cheap enough for the UI to\npoll while it shows the \"search backend unavailable\" banner, without the\nworker inspection `?full=true` waits on.",
+        "operationId": "health_opensearch_health_opensearch_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/diagnostics/opensearch": {
       "get": {
         "tags": [

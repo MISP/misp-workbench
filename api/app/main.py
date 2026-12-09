@@ -53,6 +53,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi_pagination import add_pagination
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 # setup loggers
 # Import and use our custom logging setup
@@ -63,6 +64,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from setup_logging import setup_logging
 
 setup_logging()
+logger = logging.getLogger(__name__)
 
 # MCP server (mounted as ASGI sub-app)
 mcp_app = mcp.mcp.http_app(path="/")
@@ -98,6 +100,28 @@ async def outbound_refused(request: Request, error: ValueError):
     """A fetch the outbound rules refused (a feed or server URL on a host that
     isn't allowed, or on a forbidden address): the caller's error, said why."""
     return JSONResponse(status_code=400, content={"detail": str(error)})
+
+
+OPENSEARCH_UNAVAILABLE = "opensearch_unavailable"
+
+
+@app.exception_handler(OpenSearchConnectionError)
+async def opensearch_unavailable(request: Request, error: OpenSearchConnectionError):
+    """OpenSearch can't be reached (stopped, OOM-killed, still starting, or a
+    request timed out). Threat data lives there, so most reads can't be
+    served: say so with a 503 the UI recognises by `code`, instead of an
+    opaque 500 and a stack trace."""
+    logger.error(
+        "OpenSearch unavailable on %s %s: %s", request.method, request.url.path, error
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "The search backend (OpenSearch) is unavailable. "
+            "Threat data can't be read or written until it is back.",
+            "code": OPENSEARCH_UNAVAILABLE,
+        },
+    )
 
 
 # Add CORS
