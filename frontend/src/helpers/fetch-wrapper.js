@@ -1,4 +1,8 @@
-import { useAuthStore } from "@/stores";
+import {
+  useAuthStore,
+  useServiceStatusStore,
+  OPENSEARCH_UNAVAILABLE,
+} from "@/stores";
 
 const baseUrl = `${import.meta.env.VITE_API_URL}`;
 
@@ -123,6 +127,10 @@ async function handleResponse(response, originalRequest) {
         // refreshAccessToken already cleared state and redirected to /login
         return Promise.reject("Session expired");
       }
+    }
+
+    if (response.status === 503 && data?.code === OPENSEARCH_UNAVAILABLE) {
+      useServiceStatusStore().markOpensearchDown();
     }
 
     const error = (data && data.detail) || response.statusText;

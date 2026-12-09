@@ -10,6 +10,7 @@ export * from "./modules.store";
 export * from "./feeds.store";
 export * from "./feed-events.store";
 export * from "./toasts.store";
+export * from "./serviceStatus.store";
 export * from "./taxonomies.store";
 export * from "./galaxies.store";
 export * from "./tags.store";
