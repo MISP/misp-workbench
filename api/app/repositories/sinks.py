@@ -589,7 +589,7 @@ def deliver_membership(sink: sink_models.Sink) -> int:
                 (
                     [
                         formatters.indicator_record(doc)
-                        for doc in _exclusions_hold(rules, batch, diff)
+                        for doc in exclusions_hold(rules, batch, diff)
                     ]
                     for batch in diff.added_indicators()
                 ),
@@ -604,7 +604,7 @@ def deliver_membership(sink: sink_models.Sink) -> int:
         redis.delete(lock)
 
 
-def _exclusions_hold(rules, docs: list[dict], diff) -> list[dict]:
+def exclusions_hold(rules, docs: list[dict], diff) -> list[dict]:
     """The indicators whose attributes, as they are now, pass the exclusions.
 
     An indicator can be a sync behind its attributes: one tagged tlp:red a

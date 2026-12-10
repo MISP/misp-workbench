@@ -47,6 +47,7 @@ nav:
     - Detection engine formats: features/detection-formats.md
     - Sinks: features/sinks.md
     - External dynamic lists: features/edl.md
+    - TAXII 2.1 server (beta): features/taxii.md
     - Sightings: features/sightings.md
     - Alert webhooks: features/alert-webhooks.md
     - Warninglists: features/warninglists.md

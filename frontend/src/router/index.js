@@ -57,6 +57,7 @@ import {
   IndexSinks,
   IndexEdls,
   ViewEdl,
+  IndexTaxiiCollections,
   IndexAlertReceivers,
   ViewAlertReceiver,
   IndexWarninglists,
@@ -182,6 +183,7 @@ export const router = createRouter({
     { path: "/sinks", component: IndexSinks },
     { path: "/edls", component: IndexEdls },
     { path: "/edls/:id", component: ViewEdl, props: true },
+    { path: "/taxii", component: IndexTaxiiCollections },
     { path: "/alert-receivers", component: IndexAlertReceivers },
     {
       path: "/alert-receivers/:id",

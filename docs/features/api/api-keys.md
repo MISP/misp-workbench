@@ -116,6 +116,7 @@ Scopes follow a `<resource>:<action>` pattern. Common examples:
 | `feeds:fetch` | Trigger feed fetches |
 | `hunts:run` | Execute saved hunts |
 | `mcp:*` | All MCP server tools and resources |
+| `taxii:read` | Poll [TAXII collections](../taxii.md) (also as the password of HTTP Basic, on the TAXII endpoints only) |
 
 You can request wildcards (`events:*`) if your role grants them. See the [API reference](./index.md) for the full scope list, or `GET /auth/scopes` to enumerate.
 

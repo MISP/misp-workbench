@@ -188,7 +188,15 @@ onUnmounted(closeMobileMenu);
                   <FontAwesomeIcon :icon="entry.icon" fixed-width />
                 </span>
                 <span class="d-flex flex-column">
-                  <span class="app-mega-label">{{ entry.label }}</span>
+                  <span class="app-mega-label"
+                    >{{ entry.label
+                    }}<span
+                      v-if="entry.beta"
+                      class="badge text-bg-warning ms-1"
+                      title="Beta: new, and not yet proven against every client"
+                      >beta</span
+                    ></span
+                  >
                   <span class="app-mega-description">{{
                     entry.description
                   }}</span>
@@ -420,7 +428,15 @@ onUnmounted(closeMobileMenu);
                   class="mt-1 opacity-75"
                 />
                 <span class="d-flex flex-column">
-                  <span>{{ entry.label }}</span>
+                  <span
+                    >{{ entry.label
+                    }}<span
+                      v-if="entry.beta"
+                      class="badge text-bg-warning ms-1"
+                      title="Beta: new, and not yet proven against every client"
+                      >beta</span
+                    ></span
+                  >
                   <span class="small text-body-secondary">{{
                     entry.description
                   }}</span>

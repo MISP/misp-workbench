@@ -33,6 +33,7 @@ from app.routers import (
     sinks,
     sharing_groups,
     tags,
+    taxii,
     taxonomies,
     users,
     local_warninglists,
@@ -101,6 +102,12 @@ async def outbound_refused(request: Request, error: ValueError):
     """A fetch the outbound rules refused (a feed or server URL on a host that
     isn't allowed, or on a forbidden address): the caller's error, said why."""
     return JSONResponse(status_code=400, content={"detail": str(error)})
+
+
+@app.exception_handler(taxii.TaxiiError)
+async def taxii_error(request: Request, error: taxii.TaxiiError):
+    """TAXII clients get TAXII error messages."""
+    return taxii.taxii_error_response(request, error)
 
 
 OPENSEARCH_UNAVAILABLE = "opensearch_unavailable"
@@ -242,6 +249,9 @@ app.include_router(exports.router, tags=["Exports"])
 
 # External dynamic lists, and what firewalls fetch
 app.include_router(edls.router, tags=["External dynamic lists"])
+
+# TAXII 2.1 collections (beta), and the TAXII server clients poll
+app.include_router(taxii.router, tags=["TAXII"])
 
 # Inbound alert webhooks, and what SIEMs post
 app.include_router(alert_receivers.router, tags=["Alert receivers"])
