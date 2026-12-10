@@ -1,5 +1,6 @@
 <script setup>
 import { ref, reactive, watch } from "vue";
+import { useAlertReceiversStore } from "@/stores";
 import TagsSelect from "@/components/tags/TagsSelect.vue";
 import OrganisationsMultiSelect from "@/components/organisations/OrganisationsMultiSelect.vue";
 import AttributeTypeMultiSelect from "@/components/enums/AttributeTypeMultiSelect.vue";
@@ -19,7 +20,20 @@ const basic = reactive({
   orgs: { enabled: false, orgs: [] },
   types: { enabled: false, types: [] },
   templates: { enabled: false, templates: [] },
+  // alert_webhook triggers
+  receivers: { enabled: false, receivers: [] },
+  presets: { enabled: false, presets: [] },
+  sightingTypes: { enabled: false, types: [] },
+  onlyKnown: false,
 });
+
+const isAlert = props.resourceType === "alert_webhook";
+const SIGHTING_TYPES = ["positive", "false-positive", "expiration"];
+const receiversStore = useAlertReceiversStore();
+if (isAlert) {
+  receiversStore.getAll();
+  receiversStore.getPresets().catch(() => {});
+}
 
 const advancedJson = ref("");
 const jsonError = ref(null);
@@ -41,6 +55,19 @@ if (Array.isArray(existing.templates) && existing.templates.length) {
   basic.templates.enabled = true;
   basic.templates.templates = [...existing.templates];
 }
+if (Array.isArray(existing.receivers) && existing.receivers.length) {
+  basic.receivers.enabled = true;
+  basic.receivers.receivers = [...existing.receivers];
+}
+if (Array.isArray(existing.presets) && existing.presets.length) {
+  basic.presets.enabled = true;
+  basic.presets.presets = [...existing.presets];
+}
+if (Array.isArray(existing.sighting_types) && existing.sighting_types.length) {
+  basic.sightingTypes.enabled = true;
+  basic.sightingTypes.types = [...existing.sighting_types];
+}
+basic.onlyKnown = Boolean(existing.only_known);
 if (Object.keys(existing).length) {
   advancedJson.value = JSON.stringify(existing, null, 2);
 }
@@ -50,7 +77,19 @@ watch(
   () => {
     let rules = {};
 
-    if (mode.value === "basic") {
+    if (mode.value === "basic" && isAlert) {
+      if (basic.receivers.enabled && basic.receivers.receivers.length > 0) {
+        rules.receivers = basic.receivers.receivers;
+      }
+      if (basic.presets.enabled && basic.presets.presets.length > 0) {
+        rules.presets = basic.presets.presets;
+      }
+      if (basic.sightingTypes.enabled && basic.sightingTypes.types.length > 0) {
+        rules.sighting_types = basic.sightingTypes.types;
+      }
+      if (basic.onlyKnown) rules.only_known = true;
+      jsonError.value = null;
+    } else if (mode.value === "basic") {
       if (basic.tags.enabled && basic.tags.tags.length > 0) {
         rules.tags = basic.tags.tags;
       }
@@ -118,7 +157,124 @@ watch(
       </div>
     </div>
 
-    <div v-if="mode === 'basic'" class="border rounded p-3">
+    <div v-if="mode === 'basic' && isAlert" class="border rounded p-3">
+      <div class="form-check mb-3">
+        <input
+          class="form-check-input"
+          type="checkbox"
+          v-model="basic.receivers.enabled"
+          :id="`filterReceivers-${$.uid}`"
+        />
+        <label class="form-check-label" :for="`filterReceivers-${$.uid}`">
+          Only fire for specific webhooks
+        </label>
+        <div v-if="basic.receivers.enabled" class="mt-2">
+          <div
+            v-for="r in receiversStore.receivers"
+            :key="r.id"
+            class="form-check"
+          >
+            <input
+              class="form-check-input"
+              type="checkbox"
+              :value="r.id"
+              v-model="basic.receivers.receivers"
+              :id="`filterReceiver-${$.uid}-${r.id}`"
+            />
+            <label
+              class="form-check-label"
+              :for="`filterReceiver-${$.uid}-${r.id}`"
+            >
+              {{ r.name }}
+              <span class="text-muted small">({{ r.preset }})</span>
+            </label>
+          </div>
+          <div v-if="!receiversStore.receivers.length" class="text-muted small">
+            No webhook yet.
+          </div>
+        </div>
+      </div>
+
+      <div class="form-check mb-3">
+        <input
+          class="form-check-input"
+          type="checkbox"
+          v-model="basic.presets.enabled"
+          :id="`filterPresets-${$.uid}`"
+        />
+        <label class="form-check-label" :for="`filterPresets-${$.uid}`">
+          Only fire for webhooks of specific senders
+        </label>
+        <div v-if="basic.presets.enabled" class="mt-2">
+          <div
+            v-for="p in receiversStore.presets"
+            :key="p.preset"
+            class="form-check form-check-inline"
+          >
+            <input
+              class="form-check-input"
+              type="checkbox"
+              :value="p.preset"
+              v-model="basic.presets.presets"
+              :id="`filterPreset-${$.uid}-${p.preset}`"
+            />
+            <label
+              class="form-check-label"
+              :for="`filterPreset-${$.uid}-${p.preset}`"
+            >
+              {{ p.name }}
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-check mb-3">
+        <input
+          class="form-check-input"
+          type="checkbox"
+          v-model="basic.sightingTypes.enabled"
+          :id="`filterSightingTypes-${$.uid}`"
+        />
+        <label class="form-check-label" :for="`filterSightingTypes-${$.uid}`">
+          Only fire for specific sighting types
+        </label>
+        <div v-if="basic.sightingTypes.enabled" class="mt-2">
+          <div
+            v-for="t in SIGHTING_TYPES"
+            :key="t"
+            class="form-check form-check-inline"
+          >
+            <input
+              class="form-check-input"
+              type="checkbox"
+              :value="t"
+              v-model="basic.sightingTypes.types"
+              :id="`filterSightingType-${$.uid}-${t}`"
+            />
+            <label
+              class="form-check-label"
+              :for="`filterSightingType-${$.uid}-${t}`"
+            >
+              {{ t }}
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-check mb-0">
+        <input
+          class="form-check-input"
+          type="checkbox"
+          v-model="basic.onlyKnown"
+          :id="`filterOnlyKnown-${$.uid}`"
+        />
+        <label class="form-check-label" :for="`filterOnlyKnown-${$.uid}`">
+          Only fire when at least one value is known
+        </label>
+      </div>
+    </div>
+
+    <div v-else-if="mode === 'basic'" class="border rounded p-3">
       <div class="form-check mb-3">
         <input
           class="form-check-input"
@@ -205,7 +361,17 @@ watch(
       <div v-if="jsonError" class="text-danger small mt-1">
         Invalid JSON: {{ jsonError }}
       </div>
-      <div class="alert alert-info small mt-2 mb-0">
+      <div v-if="isAlert" class="alert alert-info small mt-2 mb-0">
+        Supported keys: <code>receivers</code> (array of webhook ids),
+        <code>presets</code> (array of presets: <code>splunk</code>,
+        <code>elastic</code>, <code>graylog</code>, <code>wazuh</code>,
+        <code>sentinel</code>, <code>generic</code>),
+        <code>sighting_types</code> (array of <code>positive</code>,
+        <code>false-positive</code>, <code>expiration</code>),
+        <code>only_known</code> (<code>true</code> to fire only when a value is
+        known).
+      </div>
+      <div v-else class="alert alert-info small mt-2 mb-0">
         Supported keys:
         <code>tags</code> (array of tag names), <code>orgs</code> (array of
         organisation names)<span v-if="resourceType === 'attribute'"

@@ -15884,6 +15884,40 @@
         }
       }
     },
+    "/tech-lab/reactor/samples/alert_webhook": {
+      "get": {
+        "tags": [
+          "Tech Lab / Reactor"
+        ],
+        "summary": "Alert Webhook Samples",
+        "description": "An ``alert_webhook \u00b7 received`` payload for each webhook preset, read\nfrom the preset's example alert: for the test sandbox's Load sample.",
+        "operationId": "alert_webhook_samples_tech_lab_reactor_samples_alert_webhook_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Alert Webhook Samples Tech Lab Reactor Samples Alert Webhook Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "reactor:read"
+            ]
+          }
+        ]
+      }
+    },
     "/tech-lab/reactor/scripts/{script_id}": {
       "get": {
         "tags": [
@@ -31132,7 +31166,8 @@
                   "attribute",
                   "object",
                   "correlation",
-                  "sighting"
+                  "sighting",
+                  "alert_webhook"
                 ]
               },
               {
@@ -31150,7 +31185,8 @@
                   "updated",
                   "deleted",
                   "published",
-                  "unpublished"
+                  "unpublished",
+                  "received"
                 ]
               },
               {
@@ -31172,7 +31208,8 @@
               "attribute",
               "object",
               "correlation",
-              "sighting"
+              "sighting",
+              "alert_webhook"
             ],
             "title": "Resource Type"
           },
@@ -31183,7 +31220,8 @@
               "updated",
               "deleted",
               "published",
-              "unpublished"
+              "unpublished",
+              "received"
             ],
             "title": "Action"
           },

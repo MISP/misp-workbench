@@ -8,15 +8,34 @@ from typing import Optional
 
 from app.auth.security import get_current_active_user
 from app.db.session import get_db
+from app.repositories import alert_receivers as receivers_repository
 from app.repositories import reactor as reactor_repository
 from app.schemas import reactor as reactor_schemas
 from app.schemas import user as user_schemas
 from app.services.tech_lab.reactor import runner as reactor_runner
-from fastapi import APIRouter, Depends, HTTPException, Security, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Security, status
+from fastapi.security import SecurityScopes
 from fastapi_pagination import Page
 from sqlalchemy.orm import Session
 
 router = APIRouter()
+
+
+async def _check_triggers(request: Request, db: Session, triggers) -> None:
+    """Subscribing to a webhook's alerts takes reading webhooks, checked on
+    the caller's own token or key: the alerts can hold what never becomes a
+    sighting, internal hosts and addresses."""
+    if not any(t.resource_type == "alert_webhook" for t in triggers or []):
+        return
+    try:
+        await get_current_active_user(
+            SecurityScopes(["alert_receivers:read"]), request, None, db
+        )
+    except HTTPException:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="alert_webhook triggers take the alert_receivers:read scope",
+        )
 
 
 async def _list_params(
@@ -46,12 +65,25 @@ async def list_scripts(
 )
 async def create_script(
     payload: reactor_schemas.ReactorScriptCreate,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["reactor:create"]
     ),
 ):
+    await _check_triggers(request, db, payload.triggers)
     return reactor_repository.create_script(db, payload, user_id=user.id)
+
+
+@router.get("/tech-lab/reactor/samples/alert_webhook")
+async def alert_webhook_samples(
+    user: user_schemas.User = Security(
+        get_current_active_user, scopes=["reactor:read"]
+    ),
+) -> list[dict]:
+    """An ``alert_webhook · received`` payload for each webhook preset, read
+    from the preset's example alert: for the test sandbox's Load sample."""
+    return receivers_repository.sample_alerts()
 
 
 @router.get(
@@ -80,12 +112,16 @@ async def get_script(
 async def update_script(
     script_id: int,
     payload: reactor_schemas.ReactorScriptUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["reactor:update"]
     ),
 ):
-    db_script = reactor_repository.update_script(db, script_id, payload, user_id=user.id)
+    await _check_triggers(request, db, payload.triggers)
+    db_script = reactor_repository.update_script(
+        db, script_id, payload, user_id=user.id
+    )
     if db_script is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Reactor script not found"

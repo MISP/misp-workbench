@@ -9,7 +9,9 @@ import {
   watch,
 } from "vue";
 import { router } from "@/router";
-import { useReactorStore, useToastsStore } from "@/stores";
+import { storeToRefs } from "pinia";
+import { useAuthStore, useReactorStore, useToastsStore } from "@/stores";
+import { authHelper } from "@/helpers";
 import { VueMonacoEditor } from "@guolao/vue-monaco-editor";
 import {
   faPlay,
@@ -33,20 +35,38 @@ const props = defineProps({
 const reactorStore = useReactorStore();
 const toastsStore = useToastsStore();
 
-const RESOURCE_OPTIONS = [
+const { scopes } = storeToRefs(useAuthStore());
+// Subscribing to a webhook's alerts takes reading webhooks.
+const canReadAlertWebhooks = computed(() =>
+  authHelper.hasScope(scopes.value, "alert_receivers:read"),
+);
+const RESOURCE_OPTIONS = computed(() => [
   "event",
   "attribute",
   "object",
   "correlation",
   "sighting",
-];
-const ACTION_OPTIONS = [
-  "created",
-  "updated",
-  "deleted",
-  "published",
-  "unpublished",
-];
+  ...(canReadAlertWebhooks.value ? ["alert_webhook"] : []),
+]);
+// The actions each resource fires.
+const ACTIONS_FOR = {
+  event: ["created", "updated", "deleted", "published", "unpublished"],
+  attribute: ["created", "updated", "deleted"],
+  object: ["created", "updated", "deleted"],
+  correlation: ["created"],
+  sighting: ["created"],
+  alert_webhook: ["received"],
+};
+// A saved trigger's action stays listed even where it fires nothing.
+function actionsOf(t) {
+  const actions = ACTIONS_FOR[t.resource_type] || [];
+  return actions.includes(t.action) ? actions : [...actions, t.action];
+}
+function onResourceChange(t) {
+  const actions = ACTIONS_FOR[t.resource_type] || [];
+  if (!actions.includes(t.action)) t.action = actions[0];
+  t.filters = {};
+}
 
 const DEFAULT_SOURCE = `def handle(ctx, payload, trigger):
     """Called for every matching trigger.
@@ -129,7 +149,23 @@ function filterSummary(filters) {
   if (filters.types?.length) parts.push(`types: ${filters.types.join(", ")}`);
   if (filters.templates?.length)
     parts.push(`templates: ${filters.templates.join(", ")}`);
-  const handled = new Set(["tags", "orgs", "types", "templates"]);
+  if (filters.receivers?.length)
+    parts.push(`webhooks: ${filters.receivers.length}`);
+  if (filters.presets?.length)
+    parts.push(`senders: ${filters.presets.join(", ")}`);
+  if (filters.sighting_types?.length)
+    parts.push(`types: ${filters.sighting_types.join(", ")}`);
+  if (filters.only_known) parts.push("known values only");
+  const handled = new Set([
+    "tags",
+    "orgs",
+    "types",
+    "templates",
+    "receivers",
+    "presets",
+    "sighting_types",
+    "only_known",
+  ]);
   const extra = Object.keys(filters).filter((k) => !handled.has(k));
   if (extra.length) parts.push(`+${extra.length} more`);
   return parts.join(" · ") || "no filters";
@@ -249,6 +285,22 @@ const EXAMPLE_LIBRARY = {
     """Mark both attributes when a fresh correlation appears."""
     ctx.tag_attribute(payload["source_attribute_uuid"], "correlated")
     ctx.tag_attribute(payload["target_attribute_uuid"], "correlated")
+`,
+    },
+  ],
+  "Alert webhook": [
+    {
+      title: "Triage what an alert hit",
+      source: `def handle(ctx, payload, trigger):
+    """Tag the events an alert hit, and log the values nobody reported."""
+    rule = payload["mapped"]["source"]
+    for event_uuid in {a["event_uuid"] for a in payload["attributes"]}:
+        ctx.tag_event(event_uuid, "alert:hit")
+    if payload["unknown"]:
+        ctx.log(
+            "unknown values in", repr(rule), "from",
+            payload["receiver"]["name"], ":", ", ".join(payload["unknown"]),
+        )
 `,
     },
   ],
@@ -514,6 +566,25 @@ function loadSample(resource) {
   testPayloadText.value = JSON.stringify(sample, null, 2);
 }
 
+// One per webhook preset, read from its example alert by the API.
+const alertSamples = ref([]);
+const alertSamplesError = ref(null);
+watch(
+  canReadAlertWebhooks,
+  async (can) => {
+    if (!can || alertSamples.value.length) return;
+    try {
+      alertSamples.value = await reactorStore.alertWebhookSamples();
+    } catch (err) {
+      alertSamplesError.value = `Samples unavailable: ${err}`;
+    }
+  },
+  { immediate: true },
+);
+function loadAlertSample(sample) {
+  testPayloadText.value = JSON.stringify(sample.payload, null, 2);
+}
+
 async function runTest() {
   apiError.value = null;
   testError.value = null;
@@ -612,6 +683,7 @@ async function runTest() {
                 v-model="t.resource_type"
                 class="form-select form-select-sm"
                 style="max-width: 160px"
+                @change="onResourceChange(t)"
               >
                 <option v-for="r in RESOURCE_OPTIONS" :key="r" :value="r">
                   {{ r }}
@@ -622,7 +694,7 @@ async function runTest() {
                 class="form-select form-select-sm"
                 style="max-width: 160px"
               >
-                <option v-for="a in ACTION_OPTIONS" :key="a" :value="a">
+                <option v-for="a in actionsOf(t)" :key="a" :value="a">
                   {{ a }}
                 </option>
               </select>
@@ -828,15 +900,35 @@ async function runTest() {
                   Load sample
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
-                  <li v-for="r in RESOURCE_OPTIONS" :key="r">
-                    <a
-                      class="dropdown-item small"
-                      href="#"
-                      @click.prevent="loadSample(r)"
-                    >
-                      {{ r }}
-                    </a>
-                  </li>
+                  <template v-for="r in RESOURCE_OPTIONS" :key="r">
+                    <template v-if="r === 'alert_webhook'">
+                      <li><hr class="dropdown-divider" /></li>
+                      <li><h6 class="dropdown-header">alert_webhook</h6></li>
+                      <li v-if="!alertSamples.length">
+                        <span class="dropdown-item-text small text-muted">
+                          {{ alertSamplesError || "Loading…" }}
+                        </span>
+                      </li>
+                      <li v-for="a in alertSamples" :key="a.preset">
+                        <a
+                          class="dropdown-item small"
+                          href="#"
+                          @click.prevent="loadAlertSample(a)"
+                        >
+                          {{ a.name }}
+                        </a>
+                      </li>
+                    </template>
+                    <li v-else>
+                      <a
+                        class="dropdown-item small"
+                        href="#"
+                        @click.prevent="loadSample(r)"
+                      >
+                        {{ r }}
+                      </a>
+                    </li>
+                  </template>
                 </ul>
               </div>
             </div>
@@ -1007,6 +1099,19 @@ async function runTest() {
                         <li>
                           <code>sighting</code> —
                           <code>{type, value, organisation, timestamp}</code>.
+                        </li>
+                        <li>
+                          <code>alert_webhook</code> — one alert record a
+                          webhook accepted:
+                          <code
+                            >{receiver, record, mapped, known, unknown,
+                            attributes, sightings, received_at,
+                            remote_addr}</code
+                          >. <code>record</code> is the record as the sender
+                          posted it; <code>known</code> and
+                          <code>unknown</code> split its values by whether an
+                          attribute holds them, and <code>attributes</code>
+                          lists those attributes.
                         </li>
                       </ul>
                       Use the <em>Load sample</em> dropdown in the test sandbox

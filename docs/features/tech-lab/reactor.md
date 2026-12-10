@@ -20,6 +20,7 @@ A trigger is a `(resource_type, action)` pair plus optional filters. A script fi
 | `object` | `created`, `updated`, `deleted` |
 | `correlation` | `created` |
 | `sighting` | `created` |
+| `alert_webhook` | `received` |
 
 Filters narrow down when the script fires. Filters are AND-ed within a single trigger; values within a filter list are OR-ed.
 
@@ -29,8 +30,20 @@ Filters narrow down when the script fires. Filters are AND-ed within a single tr
 | `orgs` | event, attribute | Fires only if `orgc.name` matches one of the listed organisations |
 | `types` | attribute | Restricts to specific attribute types (e.g. `ip-src`, `sha256`) |
 | `templates` | object | Restricts to specific object template names (e.g. `file`, `url`) |
+| `receivers` | alert_webhook | Restricts to specific [alert webhooks](../alert-webhooks.md), by id |
+| `presets` | alert_webhook | Restricts to webhooks of specific senders: `splunk`, `elastic`, `graylog`, `wazuh`, `sentinel`, `generic` |
+| `sighting_types` | alert_webhook | Restricts to the sighting types the mapping read: `positive`, `false-positive`, `expiration` |
+| `only_known` | alert_webhook | `true`: fires only when at least one of the alert's values is known |
 
-The singular forms (`tag`, `org`, `type`, `template`) are also accepted for one-off matches.
+The singular forms (`tag`, `org`, `type`, `template`, `receiver`, `preset`, `sighting_type`) are also accepted for one-off matches.
+
+#### Alert webhook triggers
+
+`alert_webhook · received` fires once for each alert record an [alert webhook](../alert-webhooks.md) accepts: once for each record its mapping reads, so a Splunk request with several rows fires once per row. It fires whether or not the alert's values became sightings, so a script also hears of alerts that hit only values nobody reported.
+
+- **After the response.** The runs are queued once the sender has had its answer: a slow or failing script never delays or fails the sender's request, and the response stays `{"records": n}`.
+- **Rate.** At most 60 alerts a minute from one webhook reach scripts. Past that, the rest of the minute's are dropped and logged, so an alert storm can't flood the reactor queue. The webhook's own *At most (requests a minute)* limit still applies first.
+- **Who hears.** Adding the trigger takes the `alert_receivers:read` scope. A script only hears of the alerts of webhooks its owner can read: their own organisation's, or every one for an admin. This is checked again for every alert, so a script stops hearing once its owner loses the scope or is disabled.
 
 ### Run
 
@@ -75,8 +88,23 @@ def handle(ctx, payload, trigger):
 | `object` | object document plus `object_uuid` and `event_uuid`; nested `Attribute[]` |
 | `correlation` | `source_attribute_uuid`, `source_event_uuid`, `target_event_uuid`, `target_attribute_uuid`, `target_attribute_type`, `target_attribute_value` |
 | `sighting` | `type`, `value`, `organisation`, `timestamp` |
+| `alert_webhook` | `receiver`, `record`, `mapped`, `known`, `unknown`, `attributes`, `sightings`, `received_at`, `remote_addr` (see below) |
 
-The Reactor editor's **Test sandbox** has a *Load sample* dropdown that pretty-prints a realistic payload for each resource type so you can iterate without waiting for a real event.
+An `alert_webhook` payload describes one alert record:
+
+| Key | |
+|---|---|
+| `receiver` | The webhook: `id`, `name`, `preset` |
+| `record` | The alert record as the sender posted it: the part the mapping read from, with every field the sender included (rule, severity, host, …) |
+| `mapped` | What the mapping read from it: `values`, `attribute_uuid` (for mappings naming an attribute), `type` (`positive`, `false-positive` or `expiration`), `source`, `timestamp` |
+| `known` / `unknown` | Its values that some attribute holds, and the others, whatever *Only values an attribute holds* decided |
+| `attributes` | The attributes holding the known values: `uuid`, `type`, `value`, `event_uuid`; at most 20 a value |
+| `sightings` | The sightings this record created: `value`, `type`, `source`, `timestamp`, `attribute_uuid`, `event_uuid` |
+| `received_at`, `remote_addr` | When the request came, and the address it came from |
+
+`record` and `unknown` can hold internal host names and addresses that never become sightings. Only the script's owner sees them, through the run's log.
+
+The Reactor editor's **Test sandbox** has a *Load sample* dropdown that pretty-prints a realistic payload for each resource type so you can iterate without waiting for a real event. For `alert_webhook` it has one sample for each webhook preset, read from the preset's example alert.
 
 ## `ctx` reference
 
@@ -207,6 +235,23 @@ def handle(ctx, payload, trigger):
             )
 ```
 
+### Tag the events an alert hit
+
+Trigger: `alert_webhook · received`.
+
+```python
+def handle(ctx, payload, trigger):
+    """Tag the events an alert hit, and log the values nobody reported."""
+    rule = payload["mapped"]["source"]
+    for event_uuid in {a["event_uuid"] for a in payload["attributes"]}:
+        ctx.tag_event(event_uuid, "alert:hit")
+    if payload["unknown"]:
+        ctx.log(
+            "unknown values in", repr(rule), "from",
+            payload["receiver"]["name"], ":", ", ".join(payload["unknown"]),
+        )
+```
+
 ### Tag both sides of a fresh correlation
 
 ```python
@@ -238,6 +283,8 @@ Clicking *Run* saves the script (creating it on first run, patching it on subseq
 | `reactor:run` | Use the synchronous test endpoint |
 
 The Test sandbox's *Run* button is gated on `reactor:run`. Async runs triggered by real platform events do not require any per-user scope — they execute under the script owner's identity.
+
+Adding or keeping an `alert_webhook` trigger also takes `alert_receivers:read`, and its runs need the owner's role to keep it (see [Alert webhook triggers](#alert-webhook-triggers)).
 
 ## Screenshots
 

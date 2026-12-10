@@ -44,6 +44,10 @@ def matches_filters(
       - ``org``  / ``orgs``  — orgc.name on an event/attribute
       - ``template`` / ``templates`` — object template name (only meaningful
         for object triggers; matched against ``payload['name']``)
+      - ``receiver`` / ``receivers``, ``preset`` / ``presets``,
+        ``sighting_type`` / ``sighting_types``, ``only_known`` — alert
+        webhook triggers: the webhook's id, its preset, the type the mapping
+        read, and whether at least one value is known
     Singular forms accept a single value, plural forms accept a list of
     values (OR-match). Missing filter keys are treated as wildcards.
     """
@@ -79,6 +83,32 @@ def _filters_pass(filters: dict[str, Any], payload: dict[str, Any]) -> bool:
 
     template_set = _as_set(filters.get("template"), filters.get("templates"))
     if template_set and payload.get("name") not in template_set:
+        return False
+
+    return _alert_filters_pass(filters, payload)
+
+
+def _alert_filters_pass(filters: dict[str, Any], payload: dict[str, Any]) -> bool:
+    """Filters on an alert webhook's alerts: which webhooks, which presets,
+    which sighting types, and whether some value must be known."""
+    receiver = payload.get("receiver") or {}
+    mapped = payload.get("mapped") or {}
+
+    receiver_set = {
+        str(v) for v in _as_set(filters.get("receiver"), filters.get("receivers"))
+    }
+    if receiver_set and str(receiver.get("id")) not in receiver_set:
+        return False
+
+    preset_set = _as_set(filters.get("preset"), filters.get("presets"))
+    if preset_set and receiver.get("preset") not in preset_set:
+        return False
+
+    kind_set = _as_set(filters.get("sighting_type"), filters.get("sighting_types"))
+    if kind_set and mapped.get("type") not in kind_set:
+        return False
+
+    if filters.get("only_known") and not payload.get("known"):
         return False
 
     return True

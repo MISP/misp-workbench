@@ -40,6 +40,9 @@ MAX_VALUE_LENGTH = 2048
 MAX_ATTRIBUTE_REFS = 1000
 # Values past the keyword limit are each a phrase query: few a request.
 MAX_LONG_VALUES = 200
+# Attributes holding a value an alert hit, as reactor scripts get them: a
+# value common to many events stops at this many.
+MAX_HOLDERS_PER_VALUE = 20
 # Senders' clocks drift; a sighting further in the future is taken as now,
 # so a wrong clock can't keep an indicator alive past its hit-rate expiry.
 FUTURE_SKEW_SECONDS = 300
@@ -383,11 +386,12 @@ def timestamp_of(value: Any, now: float) -> float:
     return min(seconds, now + FUTURE_SKEW_SECONDS)
 
 
-def map_payload(
+def read_records(
     payload: Any, mapping: dict, default_source: str, now: Optional[float] = None
-) -> tuple[int, list[dict]]:
-    """The records in a body, and the sightings they report: value (or
-    attribute_uuid), type, source and timestamp. Raises MappingError."""
+) -> list[dict]:
+    """Each record in a body, with what the mapping read from it: its
+    ``type``, ``source`` and ``timestamp``, and the ``sightings`` it reports,
+    by value or attribute_uuid. Raises MappingError."""
     now = now if now is not None else datetime.now(timezone.utc).timestamp()
     options = jmespath.Options(custom_functions=_Functions(payload))
     found = _search(mapping.get("records") or "@", payload, options, "records")
@@ -398,7 +402,7 @@ def map_payload(
     else:
         records = [found]
 
-    sightings: list[dict] = []
+    read: list[dict] = []
     for index, record in enumerate(records):
         where = f"record {index + 1}" if len(records) > 1 else "the alert"
         try:
@@ -425,11 +429,23 @@ def map_payload(
             "timestamp": moment,
         }
         if uuid:
-            sightings.append({**base, "value": None, "attribute_uuid": uuid[0]})
-            continue
-        for value in dict.fromkeys(values):
-            sightings.append({**base, "value": value, "attribute_uuid": None})
-    return len(records), sightings
+            sightings = [{**base, "value": None, "attribute_uuid": uuid[0]}]
+        else:
+            sightings = [
+                {**base, "value": value, "attribute_uuid": None}
+                for value in dict.fromkeys(values)
+            ]
+        read.append({"record": record, **base, "sightings": sightings})
+    return read
+
+
+def map_payload(
+    payload: Any, mapping: dict, default_source: str, now: Optional[float] = None
+) -> tuple[int, list[dict]]:
+    """The records in a body, and the sightings they report: value (or
+    attribute_uuid), type, source and timestamp. Raises MappingError."""
+    records = read_records(payload, mapping, default_source, now)
+    return len(records), [s for r in records for s in r["sightings"]]
 
 
 def check_limits(sightings: list[dict]) -> None:
@@ -468,7 +484,7 @@ def _attributes(refs: list[str]) -> dict[str, dict]:
     if not refs:
         return {}
     client = get_opensearch_client()
-    source = ["uuid", "value", "event_uuid", "id"]
+    source = ["uuid", "type", "value", "event_uuid", "id"]
     found: dict[str, dict] = {}
     ids = sorted({ref for ref in refs if ref.isdigit()})
     uuids = sorted({ref for ref in refs if not ref.isdigit()})
@@ -505,10 +521,8 @@ def resolve(sightings: list[dict], only_known: bool) -> tuple[list[dict], int]:
             }
         )
     )
-    known = set(
-        sightings_repository.find_sighted_attributes(
-            sorted({s["value"] for s in sightings if s.get("value")})
-        )
+    holders = sightings_repository.find_sighted_attributes(
+        sorted({s["value"] for s in sightings if s.get("value")})
     )
 
     kept: list[dict] = []
@@ -527,15 +541,34 @@ def resolve(sightings: list[dict], only_known: bool) -> tuple[list[dict], int]:
                     "attribute_uuid": attribute["uuid"],
                     "event_uuid": attribute.get("event_uuid"),
                     "known": True,
+                    "attributes": [_holder(attribute)],
                 }
             )
             continue
-        is_known = sighting["value"] in known
-        if only_known and not is_known:
+        hits = holders.get(sighting["value"], [])
+        if only_known and not hits:
             skipped += 1
             continue
-        kept.append({**sighting, "known": is_known})
+        kept.append(
+            {
+                **sighting,
+                "known": bool(hits),
+                "attributes": [
+                    _holder(hit.get("_source") or {})
+                    for hit in hits[:MAX_HOLDERS_PER_VALUE]
+                ],
+            }
+        )
     return kept, skipped
+
+
+def _holder(attribute: dict) -> dict:
+    return {
+        "uuid": attribute.get("uuid"),
+        "type": attribute.get("type"),
+        "value": attribute.get("value"),
+        "event_uuid": attribute.get("event_uuid"),
+    }
 
 
 def try_mapping(data: alert_receiver_schemas.MappingTest, default_source: str) -> dict:
@@ -736,12 +769,25 @@ def failed(db: Session, receiver, error: str) -> None:
     _counters(db, receiver, last_error=error[:2000], last_error_at=_now())
 
 
-def receive(db: Session, receiver, payload: Any) -> dict:
-    """Report a body's sightings. Raises MappingError when the mapping can't
-    read it, sightings_repository.TooManySightings past the limit."""
-    records, sightings = map_payload(payload, receiver.mapping, receiver.name)
+def receive(
+    db: Session, receiver, payload: Any, ip: Optional[str] = None
+) -> tuple[dict, list[dict]]:
+    """Report a body's sightings. Returns the response for the sender, and
+    the alerts it held for reactor scripts (see alert_of). Raises
+    MappingError when the mapping can't read it,
+    sightings_repository.TooManySightings past the limit."""
+    received_at = _now()
+    records = read_records(payload, receiver.mapping, receiver.name)
+    sightings = [
+        {**sighting, "record": index}
+        for index, record in enumerate(records)
+        for sighting in record["sightings"]
+    ]
     check_limits(sightings)
-    kept, _ = resolve(sightings, receiver.only_known)
+    # Every value marked, the unknown ones included: scripts hear of them
+    # even when only_known keeps them from becoming sightings.
+    resolved, _ = resolve(sightings, only_known=False)
+    kept = [s for s in resolved if s["known"] or not receiver.only_known]
     docs = []
     for sighting in kept:
         doc = {
@@ -766,9 +812,217 @@ def receive(db: Session, receiver, payload: Any) -> dict:
         last_error=None,
         last_error_at=None,
     )
+    alerts = [
+        alert_of(
+            receiver,
+            record,
+            [s for s in resolved if s["record"] == index],
+            [s for s in kept if s["record"] == index],
+            received_at,
+            ip,
+        )
+        for index, record in enumerate(records)
+    ]
     # Only the records taken: how many values were known would tell whoever
     # holds the token which indicators this instance tracks.
-    return {"records": records}
+    return {"records": len(records)}, alerts
+
+
+def alert_of(
+    receiver,
+    record: dict,
+    resolved: list[dict],
+    reported: list[dict],
+    received_at: datetime,
+    ip: Optional[str],
+) -> dict:
+    """What an ``alert_webhook · received`` reactor script gets for a
+    record: the record as posted, what the mapping read from it, its values
+    split into known and unknown, and the sightings it made."""
+    known = [s["value"] for s in resolved if s["known"]]
+    unknown = [s["value"] for s in resolved if not s["known"]]
+    named = next(
+        (s["attribute_uuid"] for s in record["sightings"] if s["attribute_uuid"]),
+        None,
+    )
+    return {
+        "receiver": {
+            "id": receiver.id,
+            "name": receiver.name,
+            "preset": receiver.preset,
+        },
+        "record": record["record"],
+        "mapped": {
+            "values": [s["value"] for s in record["sightings"] if s["value"]] or known,
+            "attribute_uuid": named,
+            "type": record["type"],
+            "source": record["source"],
+            "timestamp": record["timestamp"],
+        },
+        "known": known,
+        "unknown": unknown,
+        # The attributes holding the known values: what the alert hit.
+        "attributes": [
+            {**holder, "value": s["value"]}
+            for s in resolved
+            for holder in s.get("attributes", [])
+        ],
+        "sightings": [
+            {
+                "value": s["value"],
+                "type": s["type"],
+                "source": s["source"],
+                "timestamp": s["timestamp"],
+                "attribute_uuid": s.get("attribute_uuid"),
+                "event_uuid": s.get("event_uuid"),
+            }
+            for s in reported
+        ],
+        "received_at": received_at.isoformat(),
+        "remote_addr": ip,
+    }
+
+
+# ── Reactor scripts ───────────────────────────────────────────────────────
+
+REACTOR_RESOURCE = "alert_webhook"
+REACTOR_ACTION = "received"
+# Alerts one webhook hands reactor scripts a minute. Past it, the rest of the
+# minute's are dropped: an alert storm can't flood the reactor queue.
+REACTOR_ALERTS_PER_MINUTE = 60
+
+
+def _reactor_allowance(receiver_id: int, count: int, now: float) -> int:
+    """How many of ``count`` alerts fit in this minute's allowance."""
+    from app.services.redis import get_redis_client
+
+    key = f"alert-receivers:{receiver_id}:reactor:{int(now // 60)}"
+    try:
+        redis = get_redis_client()
+        total = redis.incrby(key, count)
+        if total == count:
+            redis.expire(key, 120)
+    except Exception:
+        # As for the rate limit: better unlimited than lost with Redis down.
+        logger.warning("alert receiver reactor allowance unavailable", exc_info=True)
+        return count
+    return max(0, min(count, REACTOR_ALERTS_PER_MINUTE - (total - count)))
+
+
+def notify_reactor(
+    receiver_id: int, alerts: list[dict], now: Optional[float] = None
+) -> int:
+    """Queue reactor dispatches for the alerts a request held; how many were
+    queued. Run after the sender has had its response: no script, slow or
+    failing, delays or fails a request."""
+    from app.repositories import reactor as reactor_repository
+
+    if not alerts or not reactor_repository.has_active_subscriber(
+        REACTOR_RESOURCE, REACTOR_ACTION
+    ):
+        return 0
+    now = now if now is not None else datetime.now(timezone.utc).timestamp()
+    allowed = _reactor_allowance(receiver_id, len(alerts), now)
+    if allowed < len(alerts):
+        logger.warning(
+            "alert receiver %s: %d alert(s) past %d a minute not handed to "
+            "reactor scripts",
+            receiver_id,
+            len(alerts) - allowed,
+            REACTOR_ALERTS_PER_MINUTE,
+        )
+    from app.worker import tasks
+
+    for alert in alerts[:allowed]:
+        tasks.reactor_dispatch.delay(REACTOR_RESOURCE, REACTOR_ACTION, alert)
+    return allowed
+
+
+def _is_private(value: str) -> bool:
+    try:
+        return ipaddress.ip_address(value).is_private
+    except ValueError:
+        return False
+
+
+def _sample_type(value: str) -> str:
+    try:
+        ipaddress.ip_address(value)
+        return "ip-dst"
+    except ValueError:
+        return "url" if "://" in value else "domain"
+
+
+def sample_alerts() -> list[dict]:
+    """An ``alert_webhook · received`` payload for each preset, read from
+    its example alert, for the reactor's test sandbox. Nothing is looked up:
+    the first value that isn't a private address stands for a known one,
+    the others for unknown ones."""
+    samples = []
+    received_at = datetime(2026, 10, 14, 9, 12, 5, tzinfo=timezone.utc)
+    for key, preset in PRESETS.items():
+        receiver = alert_receiver_models.AlertReceiver(
+            id=1, name=preset["name"], preset=key
+        )
+        records = read_records(
+            preset["sample"],
+            preset["mapping"],
+            preset["name"],
+            now=received_at.timestamp(),
+        )
+        if not records:
+            continue
+        record = records[0]
+        values = [s["value"] or s["attribute_uuid"] for s in record["sightings"]]
+        stand_in = next((v for v in values if not _is_private(v)), None)
+        resolved = [
+            {
+                **s,
+                "value": value,
+                "known": value == stand_in,
+                "attributes": (
+                    [
+                        {
+                            "uuid": "5c1d2a4e-0000-4000-8000-000000000001",
+                            "type": _sample_type(value),
+                            "value": value,
+                            "event_uuid": "5c1d2a4e-0000-4000-8000-000000000000",
+                        }
+                    ]
+                    if value == stand_in
+                    else []
+                ),
+            }
+            for s, value in zip(record["sightings"], values)
+        ]
+        samples.append(
+            {
+                "preset": key,
+                "name": preset["name"],
+                "payload": alert_of(
+                    receiver,
+                    record,
+                    resolved,
+                    [s for s in resolved if s["known"]],
+                    received_at,
+                    "192.0.2.10",
+                ),
+            }
+        )
+    return samples
+
+
+def may_receive(owner, receiver) -> bool:
+    """Whether a script's owner may hear of a receiver's alerts: as they
+    may read the receiver itself."""
+    from app.auth.utils import role_has_scope
+
+    if owner is None or receiver is None or getattr(owner, "disabled", False):
+        return False
+    scopes = list(getattr(getattr(owner, "role", None), "scopes", None) or [])
+    if not role_has_scope(scopes, "alert_receivers:read"):
+        return False
+    return sees_all(owner) or receiver.org_id == owner.org_id
 
 
 def parse_body(body: bytes) -> Any:
