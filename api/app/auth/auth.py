@@ -128,6 +128,8 @@ AVAILABLE_SCOPES: dict[str, str] = {
         "exports:delete": "Delete IOC exports.",
         "edls:read": "Read the organisation's external dynamic lists (EDLs).",
         "edls:manage": "Manage the organisation's external dynamic lists and their URL tokens.",
+        "taxii:read": "Read the organisation's TAXII 2.1 collections and poll their objects.",
+        "taxii:manage": "Manage the organisation's TAXII 2.1 collections.",
         "alert_receivers:read": "Read the organisation's inbound alert webhooks.",
         "alert_receivers:manage": "Manage the organisation's inbound alert webhooks, their mappings and tokens.",
         "detection_profiles:read": "Read detection profiles and preview what they select.",

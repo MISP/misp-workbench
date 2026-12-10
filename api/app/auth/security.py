@@ -1,3 +1,5 @@
+import base64
+import binascii
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -150,12 +152,42 @@ def _authenticate_api_key(
     return user
 
 
+def _basic_password(authorization: str | None) -> str | None:
+    """The password of HTTP Basic credentials: where TAXII clients, which
+    take a username and password, put an API key. The username isn't used."""
+    if not authorization:
+        return None
+    scheme, param = get_authorization_scheme_param(authorization)
+    if not scheme or scheme.lower() != "basic" or not param:
+        return None
+    try:
+        decoded = base64.b64decode(param, validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return None
+    _, separator, password = decoded.partition(":")
+    return password if separator and password else None
+
+
 async def get_current_active_user(
     security_scopes: SecurityScopes,
     request: Request,
     _token: str | None = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ):
+    return authenticate(security_scopes, request, db)
+
+
+def authenticate(
+    security_scopes: SecurityScopes,
+    request: Request,
+    db: Session,
+    allow_basic: bool = False,
+):
+    """The user a request's credentials are for, when they hold the scopes.
+
+    ``allow_basic`` also takes an API key as the password of HTTP Basic
+    credentials (TAXII clients); never a user's own password.
+    """
     authenticate_value = (
         f'Bearer scope="{security_scopes.scope_str}"'
         if security_scopes.scopes
@@ -169,6 +201,11 @@ async def get_current_active_user(
     )
 
     token = _extract_token(request.headers.get("Authorization"))
+    if not token and allow_basic:
+        token = _basic_password(request.headers.get("Authorization"))
+        if token is not None and _looks_like_jwt(token):
+            # Only API keys, which a user can scope and revoke on their own.
+            raise credentials_exception
     if not token:
         raise credentials_exception
 

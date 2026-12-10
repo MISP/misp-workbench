@@ -55,6 +55,7 @@ export { default as IndexExports } from "./exports/IndexExports.vue";
 export { default as AddExport } from "./exports/AddExport.vue";
 export { default as IndexSinks } from "./sinks/IndexSinks.vue";
 export { default as IndexEdls } from "./edls/IndexEdls.vue";
+export { default as IndexTaxiiCollections } from "./taxii/IndexTaxiiCollections.vue";
 export { default as ViewEdl } from "./edls/ViewEdl.vue";
 export { default as IndexAlertReceivers } from "./alertReceivers/IndexAlertReceivers.vue";
 export { default as ViewAlertReceiver } from "./alertReceivers/ViewAlertReceiver.vue";

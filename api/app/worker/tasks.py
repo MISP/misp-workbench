@@ -106,6 +106,12 @@ celery_app.conf.update(
             "schedule": 60.0,
             "options": {"expires": 60},
         },
+        # TAXII collections: sync those due (each has its own refresh).
+        "taxii-refresh": {
+            "task": "app.worker.tasks.refresh_taxii_collections",
+            "schedule": 60.0,
+            "options": {"expires": 60},
+        },
         # Look ahead at gated detection profiles: hold (and notify about)
         # changes their next run would hold, before it comes.
         "profile-gates-check": {
@@ -1862,6 +1868,27 @@ def build_edl(edl_id: int):
         edl = db.get(edl_models.Edl, edl_id)
         if edl is not None:
             edls.build(db, edl)
+
+
+@celery_app.task(queue=MAINTENANCE_QUEUE, ignore_result=True)
+def refresh_taxii_collections():
+    """Sync the TAXII collections due."""
+    from app.repositories import taxii
+
+    with Session(engine) as db:
+        return taxii.refresh_due(db)
+
+
+@celery_app.task(ignore_result=True)
+def sync_taxii_collection(collection_id: int):
+    """Sync one TAXII collection now (created, edited, asked for)."""
+    from app.models import taxii as taxii_models
+    from app.repositories import taxii
+
+    with Session(engine) as db:
+        collection = db.get(taxii_models.TaxiiCollection, collection_id)
+        if collection is not None:
+            taxii.sync(db, collection)
 
 
 @celery_app.task(queue=MAINTENANCE_QUEUE, ignore_result=True)

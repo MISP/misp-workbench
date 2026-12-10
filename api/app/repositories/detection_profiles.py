@@ -148,7 +148,8 @@ def update_profile(
 
 
 def users_of(db: Session, profile_id: int) -> list[str]:
-    """Exports, sinks and EDLs referencing the profile, by name."""
+    """Exports, sinks, EDLs and TAXII collections referencing the profile,
+    by name."""
     from app.models import export as export_models
     from app.models import sink as sink_models
 
@@ -166,6 +167,11 @@ def users_of(db: Session, profile_id: int) -> list[str]:
     from app.repositories import edls
 
     names += [f"EDL {e.name!r}" for e in edls.using_profile(db, profile_id)]
+    from app.repositories import taxii
+
+    names += [
+        f"TAXII collection {c.title!r}" for c in taxii.using_profile(db, profile_id)
+    ]
     return names
 
 

@@ -34,6 +34,7 @@ export * from "./sinks.store";
 export * from "./warninglists.store";
 export * from "./localWarninglists.store";
 export * from "./edls.store";
+export * from "./taxii.store";
 export * from "./alertReceivers.store";
 export * from "./reactor.store";
 export * from "./servos.store";

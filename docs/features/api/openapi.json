@@ -14360,6 +14360,785 @@
         }
       }
     },
+    "/taxii/endpoints": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Get Endpoints",
+        "description": "The discovery and API root URLs to give a TAXII client.",
+        "operationId": "get_endpoints_taxii_endpoints_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Endpoints"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "taxii:read"
+            ]
+          }
+        ]
+      }
+    },
+    "/taxii/collections": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "List Collections",
+        "description": "Your organisation's collections (every organisation's, for admins).",
+        "operationId": "list_collections_taxii_collections_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Collection"
+                  },
+                  "type": "array",
+                  "title": "Response List Collections Taxii Collections Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "taxii:read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Create Collection",
+        "operationId": "create_collection_taxii_collections_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "taxii:read",
+              "taxii:manage"
+            ]
+          }
+        ]
+      }
+    },
+    "/taxii/collections/{collection_id}": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Get Collection",
+        "operationId": "get_collection_taxii_collections__collection_id__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "taxii:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Update Collection",
+        "operationId": "update_collection_taxii_collections__collection_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "taxii:read",
+              "taxii:manage"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Collection"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Delete Collection",
+        "operationId": "delete_collection_taxii_collections__collection_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "taxii:read",
+              "taxii:manage"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii/collections/{collection_id}/sync": {
+      "post": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Sync Collection",
+        "description": "Bring the collection in step with its profile now.",
+        "operationId": "sync_collection_taxii_collections__collection_id__sync_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "taxii:read",
+              "taxii:manage"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Discovery",
+        "description": "TAXII 2.1 server discovery.",
+        "operationId": "taxii_discovery_taxii2__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/{api_root}/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Api Root",
+        "description": "TAXII 2.1 API root information.",
+        "operationId": "taxii_api_root_taxii2__api_root___get",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/{api_root}/collections/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Collections",
+        "description": "The collections the caller may read.",
+        "operationId": "taxii_collections_taxii2__api_root__collections__get",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/{api_root}/collections/{collection_id}/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Collection",
+        "operationId": "taxii_collection_taxii2__api_root__collections__collection_id___get",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/{api_root}/collections/{collection_id}/manifest/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Manifest",
+        "description": "What a collection holds, without the objects themselves.",
+        "operationId": "taxii_manifest_taxii2__api_root__collections__collection_id__manifest__get",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/{api_root}/collections/{collection_id}/objects/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Objects",
+        "description": "A collection's objects, oldest added first; ``added_after`` and\n``next`` page through them.",
+        "operationId": "taxii_objects_taxii2__api_root__collections__collection_id__objects__get",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Add Objects",
+        "description": "Collections are read only: what they hold comes from a profile.",
+        "operationId": "taxii_add_objects_taxii2__api_root__collections__collection_id__objects__post",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Collection Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/{api_root}/collections/{collection_id}/objects/{object_id}/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Object",
+        "operationId": "taxii_object_taxii2__api_root__collections__collection_id__objects__object_id___get",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "object_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Object Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Delete Object",
+        "description": "Collections are read only: what they hold comes from a profile.",
+        "operationId": "taxii_delete_object_taxii2__api_root__collections__collection_id__objects__object_id___delete",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "object_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Object Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/taxii2/{api_root}/collections/{collection_id}/objects/{object_id}/versions/": {
+      "get": {
+        "tags": [
+          "TAXII"
+        ],
+        "summary": "Taxii Versions",
+        "description": "An object's versions: only the current one is kept.",
+        "operationId": "taxii_versions_taxii2__api_root__collections__collection_id__objects__object_id__versions__get",
+        "parameters": [
+          {
+            "name": "api_root",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Api Root"
+            }
+          },
+          {
+            "name": "collection_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Collection Id"
+            }
+          },
+          {
+            "name": "object_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Object Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/alert-receivers/presets": {
       "get": {
         "tags": [
@@ -20410,6 +21189,262 @@
         "title": "ChangeSummary",
         "description": "What a profile's next run changes, against its last release."
       },
+      "Collection": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "profile_id": {
+            "type": "integer",
+            "title": "Profile Id"
+          },
+          "valid_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Valid Days",
+            "default": 30
+          },
+          "refresh_minutes": {
+            "type": "integer",
+            "maximum": 10080.0,
+            "minimum": 1.0,
+            "title": "Refresh Minutes",
+            "default": 15
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "uuid": {
+            "type": "string",
+            "title": "Uuid"
+          },
+          "org_id": {
+            "type": "integer",
+            "title": "Org Id"
+          },
+          "member_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Count"
+          },
+          "object_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Object Count"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "sync_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "profile_id",
+          "id",
+          "uuid",
+          "org_id",
+          "created_at"
+        ],
+        "title": "Collection"
+      },
+      "CollectionCreate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "profile_id": {
+            "type": "integer",
+            "title": "Profile Id"
+          },
+          "valid_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Valid Days",
+            "default": 30
+          },
+          "refresh_minutes": {
+            "type": "integer",
+            "maximum": 10080.0,
+            "minimum": 1.0,
+            "title": "Refresh Minutes",
+            "default": 15
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "profile_id"
+        ],
+        "title": "CollectionCreate"
+      },
+      "CollectionUpdate": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "valid_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3650.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Days"
+          },
+          "refresh_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10080.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Minutes"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "title": "CollectionUpdate"
+      },
       "CorrelationDeleteResponse": {
         "properties": {
           "message": {
@@ -21434,6 +22469,25 @@
         },
         "type": "object",
         "title": "EdlUpdate"
+      },
+      "Endpoints": {
+        "properties": {
+          "discovery": {
+            "type": "string",
+            "title": "Discovery"
+          },
+          "api_root": {
+            "type": "string",
+            "title": "Api Root"
+          }
+        },
+        "type": "object",
+        "required": [
+          "discovery",
+          "api_root"
+        ],
+        "title": "Endpoints",
+        "description": "Where TAXII clients find the server and its collections."
       },
       "EntriesChanged": {
         "properties": {
