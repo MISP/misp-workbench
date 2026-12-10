@@ -117,7 +117,7 @@ def preview_export(
     how many records its query selects and the beginning of its output, in
     its format. Checked by the same rules as a new export (a 422 otherwise);
     a query OpenSearch refuses comes back as ``error``."""
-    return exports_repository.preview_export(db, preview)
+    return exports_repository.preview_export(db, preview, user_id=user.id)
 
 
 @router.post(

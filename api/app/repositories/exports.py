@@ -950,7 +950,7 @@ def _clip(text: str, records: int, header_lines: int = 0) -> tuple[str, bool]:
     return clipped, truncated
 
 
-def _preview_streamed(db: Session, preview, client) -> dict:
+def _preview_streamed(db: Session, preview, client, user_id=None) -> dict:
     from app.repositories import detection_profiles, stream_exports
     from app.services.exports import detection_formats
 
@@ -998,7 +998,32 @@ def _preview_streamed(db: Session, preview, client) -> dict:
     chunks: list[str] = []
     lines = size = 0
     more = False
-    output = stream_exports.stream(export)
+    # A preview reads a snapshot like a streamed download does, so it takes
+    # one of the user's concurrent-export slots and gives way, rather than
+    # waiting, when they are all taken or OpenSearch won't open a snapshot.
+    limit = RuntimeSettings(db).get_value("exports.max_concurrent_per_user", 3)
+    try:
+        slot = stream_exports.acquire_slot(user_id, limit)
+    except stream_exports.TooManyExports:
+        return {
+            "matching": matching,
+            "unit": unit,
+            "error": f"You already have {limit} exports running; "
+            "the preview resumes once one finishes",
+        }
+    try:
+        pit_id = stream_exports.open_snapshot(export.client, export.index)
+    except stream_exports.SnapshotUnavailable:
+        if slot is not None:
+            slot.release()
+        return {
+            "matching": matching,
+            "unit": unit,
+            "error": "Too many exports in progress; the preview is unavailable "
+            "for now",
+        }
+    # Owns the snapshot and the slot from here, and lets both go when closed.
+    output = stream_exports.stream(export, pit_id, slot)
     try:
         for chunk in output:
             chunks.append(chunk)
@@ -1066,7 +1091,9 @@ def _preview_records(db: Session, preview, client) -> dict:
     }
 
 
-def preview_export(db: Session, preview: export_schemas.ExportPreview) -> dict:
+def preview_export(
+    db: Session, preview: export_schemas.ExportPreview, user_id=None
+) -> dict:
     """What an export with these parameters would hold, without creating it.
 
     An invalid query, a missing profile or a failing conversion comes back
@@ -1080,7 +1107,7 @@ def preview_export(db: Session, preview: export_schemas.ExportPreview) -> dict:
     unit = "indicators" if preview.profile_id is not None else preview.index_target
     try:
         if preview.format in export_schemas.STREAMED_FORMATS:
-            return _preview_streamed(db, preview, client)
+            return _preview_streamed(db, preview, client, user_id)
         return _preview_records(db, preview, client)
     except (RequestError, TransportError) as e:
         status_code = getattr(e, "status_code", None)

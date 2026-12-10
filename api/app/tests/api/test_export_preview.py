@@ -15,7 +15,10 @@ from app.models import detection_profile as profile_models
 from app.models import export as export_models
 from app.repositories import exports as exports_repository
 from app.repositories import indicators
+from app.repositories import runtime_settings as runtime_settings_repository
+from app.repositories import stream_exports
 from app.services.opensearch import get_opensearch_client
+from app.services.redis import get_redis_client
 from app.tests.api.test_indicators import _attribute, _event, _refresh, _reset_redis
 from app.tests.api_tester import ApiTester
 
@@ -216,6 +219,59 @@ class TestExportPreview(ApiTester):
         )
         assert misp.status_code == status.HTTP_200_OK, misp.text
         assert '"Event"' in misp.json()["sample"]
+
+    @pytest.mark.parametrize("scopes", [CREATE])
+    def test_takes_an_export_slot(
+        self,
+        client: TestClient,
+        auth_token: auth.Token,
+        db: Session,
+        api_tester_user,
+        monkeypatch,
+    ):
+        os_client = get_opensearch_client()
+        key = f"exports:active:{api_tester_user.id}"
+        redis = get_redis_client()
+        redis.delete(key)
+        runtime_settings_repository.set_setting(
+            db, "exports", {"max_concurrent_per_user": 1}
+        )
+        try:
+            # A streamed preview gives back its slot and its snapshot.
+            done = self._preview(
+                client, auth_token, index_target="attributes", format="text"
+            )
+            assert done.json()["sample"], done.text
+            assert redis.zcard(key) == 0
+            assert os_client.get_all_pits().get("pits", []) == []
+
+            running = stream_exports.acquire_slot(api_tester_user.id, 1)
+            busy = self._preview(
+                client, auth_token, index_target="attributes", format="text"
+            )
+            assert busy.status_code == status.HTTP_200_OK
+            assert "exports running" in busy.json()["error"]
+            assert busy.json()["sample"] == ""
+            # The formats built in memory open no snapshot and need no slot.
+            csv = self._preview(
+                client, auth_token, index_target="attributes", format="csv"
+            )
+            assert csv.json()["error"] is None
+            running.release()
+
+            def refuse(*args, **kwargs):
+                raise stream_exports.SnapshotUnavailable("too many PITs")
+
+            monkeypatch.setattr(stream_exports, "open_snapshot", refuse)
+            refused = self._preview(
+                client, auth_token, index_target="attributes", format="text"
+            )
+            assert "unavailable" in refused.json()["error"]
+            # The slot taken for it is given back.
+            assert redis.zcard(key) == 0
+        finally:
+            runtime_settings_repository.delete_setting(db, "exports")
+            redis.delete(key)
 
     @pytest.mark.parametrize("scopes", [["exports:read"]])
     def test_takes_the_create_scope(self, client: TestClient, auth_token: auth.Token):
