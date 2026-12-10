@@ -264,7 +264,7 @@ class TestFlowintel(ApiTester):
 
         assert len(flowintel.cases) == 1
         case_id, case = next(iter(flowintel.cases.items()))
-        assert case["title"] == f"Flowintel case test [{EVENT[:8]}]"
+        assert case["title"] == f"Flowintel case test [{EVENT}]"
         assert case["ticket_id"] == EVENT
         assert f"https://wb.test/events/{EVENT}" in case["description"]
         assert case["tags"] == ["tlp:amber"]
@@ -310,6 +310,18 @@ class TestFlowintel(ApiTester):
         db.commit()
         sinks_repository.deliver_event(sink, EVENT)
         assert len(flowintel.cases) == 1
+
+    def test_never_another_events_case(self, db: Session, flowintel):
+        sink = self._sink(db)
+        flowintel.create_case(
+            {"title": f"Flowintel case test [{EVENT}]", "ticket_id": "someone else"}
+        )
+        with pytest.raises(fi.FlowintelError):
+            sinks_repository.deliver_event(sink, EVENT)
+        [case] = flowintel.cases.values()
+        assert case["attributes"] == []
+        db.expire_all()
+        assert flowintel_repository.get_link(db, sink.id, EVENT) is None
 
     def test_deleted_case_is_opened_again(self, db: Session, flowintel):
         sink = self._sink(db)

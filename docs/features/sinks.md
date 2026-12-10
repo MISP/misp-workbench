@@ -238,8 +238,8 @@ delete documents by id.
 A `flowintel` sink turns each event it is sent into a
 [Flowintel](https://github.com/flowintel/flowintel) case:
 
-- **Title:** the event's info followed by the start of its uuid,
-  `Phishing wave [0b2a4c6e]`. Flowintel case titles are unique, and two
+- **Title:** the event's info followed by its uuid,
+  `Phishing wave [0b2a4c6e-…]`. Flowintel case titles are unique, and two
   events can share an info.
 - **Description:** a link back to the event (from **misp-workbench URL**),
   its uuid, organisation, date, threat level and analysis. The **ticket id**
@@ -249,7 +249,9 @@ A `flowintel` sink turns each event it is sent into a
   one by one.
 - **Content:** the event's attributes go in as MISP attributes, and its
   objects as MISP objects built from the same templates. The IDS flag,
-  comment, first seen and last seen are kept.
+  comment, first seen and last seen are kept. A verdict already in a comment
+  (`verdict:benign`) is taken out, so only verdicts given in Flowintel come
+  back.
 - **Tasks:** **Tasks** adds tasks to each new case. **Case template** creates
   the case from a Flowintel template, with that template's tasks, by id.
 

@@ -33,6 +33,11 @@ MAX_DROPPED = 50
 _CREATED_ID = re.compile(r"id:\s*(\d+)")
 _UNKNOWN = re.compile(r"^(Tag|Cluster|Galaxy|Custom tag) '(.*)' doesn't exist$")
 _GALAXY_TAG = re.compile(r'^misp-galaxy:[^=]+="(.+)"$')
+# An analyst's verdict on an attribute, in its comment in Flowintel.
+VERDICT = re.compile(
+    r"verdict\s*[:=]\s*(benign|false[- ]?positive|fp|malicious|true[- ]?positive|tp)",
+    re.IGNORECASE,
+)
 
 
 class FlowintelError(SinkDeliveryError):
@@ -192,9 +197,9 @@ def key(type_: Optional[str], value) -> str:
 
 
 def case_title(event: dict) -> str:
-    """The event's info and the start of its uuid: Flowintel's case titles
-    are unique, and two events may share an info."""
-    suffix = f" [{str(event.get('uuid') or '')[:8]}]"
+    """The event's info and its uuid: Flowintel's case titles are unique,
+    and two events may share an info."""
+    suffix = f" [{event.get('uuid') or ''}]"
     info = str(event.get("info") or "misp-workbench event").strip()
     return info[: TITLE_LENGTH - len(suffix)] + suffix
 
@@ -241,12 +246,23 @@ def _seen(value) -> Optional[str]:
     return when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M")
 
 
+def without_verdicts(comment: str) -> str:
+    """``comment`` with no verdict in it: only a verdict an analyst gives in
+    Flowintel may come back as a sighting, not one an event's source wrote.
+    Repeated, as taking one out can bring another together."""
+    while True:
+        cleaned = VERDICT.sub("[verdict removed]", comment)
+        if cleaned == comment:
+            return comment
+        comment = cleaned
+
+
 def attribute(record: dict, relation: Optional[str] = None) -> dict:
     """A record as a Flowintel MISP attribute."""
     payload = {
         "value": str(record.get("value")),
         "type": record.get("type"),
-        "comment": record.get("comment") or "",
+        "comment": without_verdicts(record.get("comment") or ""),
         "ids_flag": bool(record.get("to_ids")),
     }
     if relation is not None:

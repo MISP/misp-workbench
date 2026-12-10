@@ -16,7 +16,6 @@ Flowintel has no webhooks, so completion is polled (``flowintel-outcomes``).
 """
 
 import logging
-import re
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Optional
@@ -34,10 +33,6 @@ logger = logging.getLogger(__name__)
 
 POSITIVE = "positive"
 FALSE_POSITIVE = "false-positive"
-_VERDICT = re.compile(
-    r"verdict\s*[:=]\s*(benign|false[- ]?positive|fp|malicious|true[- ]?positive|tp)",
-    re.IGNORECASE,
-)
 
 
 def _now() -> datetime:
@@ -82,7 +77,8 @@ def _open_case(client: fi.FlowintelClient, config: dict, event: dict) -> int:
         if error.detail != "Title already exist":
             raise
         existing = client.case_by_title(title)
-        if not existing:
+        # Only ever this event's case.
+        if not existing or existing.get("ticket_id") != event.get("uuid"):
             raise
         return int(existing["id"])
 
@@ -211,7 +207,7 @@ def deliver(
 
 
 def _verdict(attribute: dict, sent_flagged: bool, confirm_flagged: bool):
-    match = _VERDICT.search(attribute.get("comment") or "")
+    match = fi.VERDICT.search(attribute.get("comment") or "")
     if match:
         word = match.group(1).lower().replace(" ", "-")
         if word in ("benign", "false-positive", "falsepositive", "fp"):

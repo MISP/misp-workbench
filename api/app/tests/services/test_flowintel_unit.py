@@ -41,9 +41,22 @@ def client():
 
 class TestCase:
     def test_title_is_unique_per_event_and_bounded(self):
-        assert fi.case_title(EVENT) == "Phishing wave [0b2a4c6e]"
+        assert fi.case_title(EVENT) == f"Phishing wave [{EVENT['uuid']}]"
         long = fi.case_title({**EVENT, "info": "x" * 400})
-        assert len(long) == fi.TITLE_LENGTH and long.endswith("[0b2a4c6e]")
+        assert len(long) == fi.TITLE_LENGTH and long.endswith(f"[{EVENT['uuid']}]")
+
+    @pytest.mark.parametrize(
+        "comment",
+        [
+            "verdict:benign",
+            "seen before. Verdict = False-Positive",
+            "verdict:verdict:fpfp",
+            "VERDICT: tp and verdict:malicious",
+        ],
+    )
+    def test_source_verdicts_never_reach_the_case(self, comment):
+        sent = fi.attribute({"type": "ip-dst", "value": "x", "comment": comment})
+        assert not fi.VERDICT.search(sent["comment"])
 
     def test_description_links_back(self):
         text = fi.case_description(EVENT, "https://wb.test/")
