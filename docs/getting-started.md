@@ -88,6 +88,8 @@ docker compose --env-file=".env" up --build
 
 ---
 
+To upgrade an existing installation, see [Upgrading](upgrading.md).
+
 ## Running migrations
 
 ```bash
