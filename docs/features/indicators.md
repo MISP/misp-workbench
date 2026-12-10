@@ -34,7 +34,8 @@ Attributes in deleted events don't count.
 | `sources` | Where those events came from (a `feed`, a MISP `server`, `local`), with how many events each |
 | `organisations` | The events' creator organisations, with how many events each |
 | `source_keys`, `organisation_ids` | One key per source (`feed:3`, `server:2`, `local`) and the organisations' ids, for queries that must match one source exactly: `source_keys:"feed:3"` |
-| `tags` | Every tag of its attributes and their events, merged. Nothing is dropped, so an output that excludes any of them excludes the value |
+| `tags` | Every tag of its attributes and their events, merged, and its [local tags](#local-tags). Nothing is dropped, so an output that excludes any of them excludes the value |
+| `local_tags` | The tags analysts put on the indicator itself (see [Local tags](#local-tags)); absent when there are none |
 | `tlp` | The **most restrictive TLP** among them (`tlp:red` over `tlp:amber+strict` over `tlp:amber` over `tlp:green` over `tlp:clear`) |
 | `galaxies` | The `misp-galaxy:` tags among them |
 | `sightings` | `positive`, `false_positive` and `expiration` counts, with the first and last sighting time |
@@ -215,6 +216,39 @@ re-scores everything.
     server can reach whatever it claims, give it a **score cap**: a cap holds
     unless another uncapped source reports the same value.
 
+## Local tags
+
+An indicator's `tags` are derived: rebuilt at every sync from its attributes
+and events. A decision about the value itself ("ACME-treasury campaign
+infrastructure", "blocked on fw-edge", "alert but never block") is a **local
+tag**: put on the indicator, not on any attribute, so it doesn't have to be
+written into events you may not own (feeds, MISP servers).
+
+- **On the value.** Local tags are kept by indicator uuid, from its type and
+  value, as [review decisions](review-queue.md) are. They survive rebuilds, and
+  a source that reports the value later gets them too.
+- **Like any tag.** The indicator carries them in `tags` with the derived ones,
+  so [detection profiles](detection-profiles.md) (`tags`, `exclude_tags`),
+  hit-rate expiry's `exempt_tags`, sinks' tag filters, Explore and restSearch
+  filters all use them. `local_tags` lists them apart, for the UI and API.
+- **Local.** They are never written to attributes or events, so MISP servers
+  and attribute-level exports never get them. Indicator-level outputs
+  (indicator exports, detection formats, EDLs) carry the indicator's `tags`,
+  local ones included. Sinks filter on them, but don't send them.
+- **No TLP.** TLP comes from the sources: `tlp:*` and
+  `workbench:validation=…` tags can't be local.
+- **Removing one** leaves the derived tags: an attribute or event carrying the
+  same tag still gives it to the indicator.
+
+Tag indicators from their details on ***Intel*** → ***Indicators***, in
+Explore, or in bulk from the [review queue](review-queue.md) (**Tag…**, or
+`t`). Scripts can too: `ctx.tag_indicator` in
+[reactor scripts](tech-lab/reactor.md) and `mwlab.tag_indicator` in
+[notebooks](tech-lab/notebooks.md). Every change is audited
+(`indicator_tag.added`, `indicator_tag.removed`).
+
+Tagging takes the `indicators:tag` scope: Org Admin and Publisher have it.
+
 ## Using them
 
 Every output can work with indicators instead of raw attributes:
@@ -230,7 +264,7 @@ Every output can work with indicators instead of raw attributes:
 
 ## API
 
-All endpoints need `attributes:read`.
+Reading needs `attributes:read`; local tags need `indicators:tag`.
 
 | Endpoint | Use |
 |---|---|
@@ -238,6 +272,9 @@ All endpoints need `attributes:read`.
 | `POST /indicators/scores` | The score of the indicator behind each of up to 1,000 attributes (`{"attributes": [{"type", "value"}]}`), in order |
 | `GET /indicators/{uuid}` | One indicator |
 | `GET /indicators/export` | Everything matching, streamed (see [Streaming exports](api/streaming-exports.md)) |
+| `POST /indicators/{uuid}/tags` | Add [local tags](#local-tags): `{"tags": [name…]}`. Needs `indicators:tag` |
+| `DELETE /indicators/{uuid}/tags?tag=` | Remove local tags, one `tag` parameter each. Needs `indicators:tag` |
+| `POST /indicators/tags` | Add and remove local tags on up to 500 indicators: `{"indicators": [uuid…], "add": [name…], "remove": [name…]}`. Needs `indicators:tag` |
 | `GET /indicators/status` | Built, last sync, number of indicators and tombstones |
 
 ```bash

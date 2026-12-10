@@ -135,6 +135,7 @@ AVAILABLE_SCOPES: dict[str, str] = {
         "detection_profiles:update": "Update detection profiles.",
         "detection_profiles:delete": "Delete detection profiles.",
         "indicators:review": "Approve, reject or snooze indicators in the review queue.",
+        "indicators:tag": "Tag indicators themselves: tags on the value, kept through rebuilds.",
         "sinks:read": "Read outbound sinks and their delivery status.",
         "sinks:create": "Create outbound sinks.",
         "sinks:update": "Update outbound sinks.",

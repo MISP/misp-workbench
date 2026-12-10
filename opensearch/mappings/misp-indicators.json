@@ -91,6 +91,9 @@
             "tags": {
                 "type": "keyword"
             },
+            "local_tags": {
+                "type": "keyword"
+            },
             "tlp": {
                 "type": "keyword"
             },

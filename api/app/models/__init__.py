@@ -6,6 +6,7 @@ from app.models.alert_receiver import AlertReceiver  # noqa
 from app.models.sink import Sink  # noqa
 from app.models.detection_profile import DetectionProfile  # noqa
 from app.models.indicator_review import IndicatorReview  # noqa
+from app.models.indicator_tag import IndicatorTag  # noqa
 from app.models.profile_release import ProfileRelease  # noqa
 from app.models.warninglist import Warninglist, WarninglistEntry  # noqa
 from app.models.hunt import Hunt  # noqa

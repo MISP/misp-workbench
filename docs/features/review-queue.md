@@ -45,6 +45,10 @@ sources and organisations, sightings, warninglist hits, validation issues,
 tags and events, the decisions taken on it before, and the enrichment
 modules that take its type (run on demand; nothing is written to an event).
 
+**Tag…** (`t`) adds or removes [local tags](indicators.md#local-tags) on the
+selected indicators: tags on the values themselves, which profiles can select
+or exclude on. It takes the `indicators:tag` scope, not `indicators:review`.
+
 Then, for the selected indicators, or the highlighted one:
 
 | Action | Shortcut | Effect |
@@ -104,6 +108,7 @@ value too new to have an indicator yet is judged on its stored decision.
 | `GET /indicators/review/decisions?status=` | `attributes:read` | Approved, rejected or (still) snoozed indicators, with who and why |
 | `POST /indicators/review/decisions` | `indicators:review` | Decide on up to 500 indicators: `{"indicators": [uuid…], "action": "approve" \| "reject" \| "snooze" \| "reopen", "reason", "snooze_days", "warninglist"}` |
 | `GET /indicators/{uuid}/review` | `attributes:read` | The decision on one indicator, and every decision before it |
+| `POST /indicators/tags` | `indicators:tag` | Add or remove [local tags](indicators.md#local-tags) on up to 500 indicators, as **Tag…** does |
 
 Org Admin and Publisher have `indicators:review`; every role that reads
 attributes can see the queue.

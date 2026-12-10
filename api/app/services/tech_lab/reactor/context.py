@@ -131,6 +131,40 @@ class ReactorContext:
             metadata={"attribute_uuid": attribute_uuid, "tag": tag_name},
         )
 
+    def tag_indicator(self, indicator, tag_name: str) -> None:
+        """Tag an indicator itself: the value, whichever sources report it.
+        ``indicator`` is its uuid, or a dict with ``type`` and ``value``.
+        Needs the owner's role to hold ``indicators:tag``."""
+        self._change_indicator_tags(indicator, add=[tag_name])
+
+    def untag_indicator(self, indicator, tag_name: str) -> None:
+        """Take a local tag off an indicator (see ``tag_indicator``)."""
+        self._change_indicator_tags(indicator, remove=[tag_name])
+
+    def _change_indicator_tags(self, indicator, add=(), remove=()) -> None:
+        from app.models import user as user_models
+        from app.repositories import indicator_tags as indicator_tags_repository
+
+        self._account_write()
+        if not indicator_tags_repository.may_tag(
+            self._db.get(user_models.User, self._script.user_id)
+        ):
+            raise PermissionError("tagging indicators takes the indicators:tag scope")
+        indicator_uuid = indicator_tags_repository.indicator_ref(indicator)
+        indicator_tags_repository.change(
+            self._db,
+            [indicator_uuid],
+            add=add,
+            remove=remove,
+            user_id=self._script.user_id,
+            audited=False,
+        )
+        self._audit(
+            "indicator.tag" if add else "indicator.untag",
+            resource_type="indicator",
+            metadata={"indicator_uuid": indicator_uuid, "tag": (add or remove)[0]},
+        )
+
     # ---- enrichment ----
 
     def enrich(

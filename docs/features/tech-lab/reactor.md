@@ -132,6 +132,8 @@ Each write counts against `max_writes`. Tags that don't yet exist are auto-creat
 | `ctx.add_attribute(event_uuid, type, value, category="External analysis", comment=None, to_ids=None)` | Create an attribute on an event. Returns the new attribute as a dict. |
 | `ctx.tag_event(event_uuid, tag_name)` | Attach a tag to an event. |
 | `ctx.tag_attribute(attribute_uuid, tag_name)` | Attach a tag to an attribute. |
+| `ctx.tag_indicator(indicator, tag_name)` | Put a [local tag](../indicators.md#local-tags) on an indicator: the value itself, kept through rebuilds. `indicator` is its uuid, or a dict with `type` and `value` (an attribute, an alert's `attributes` entry). Needs the script owner's role to hold `indicators:tag`. |
+| `ctx.untag_indicator(indicator, tag_name)` | Take a local tag off an indicator. Same rules as `tag_indicator`. |
 
 ### Enrichment
 

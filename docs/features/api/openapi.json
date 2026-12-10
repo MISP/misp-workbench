@@ -12227,6 +12227,180 @@
         }
       }
     },
+    "/indicators/tags": {
+      "post": {
+        "tags": [
+          "Indicators"
+        ],
+        "summary": "Change Tags",
+        "description": "Add and remove local tags on up to 500 indicators at a time. Local\ntags are on the value: they survive rebuilds, reach any source that\nreports it later, and are never written to attributes or events. TLP and\nvalidation tags can't be local.",
+        "operationId": "change_tags_indicators_tags_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndicatorTagsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorTagsChanged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "indicators:tag"
+            ]
+          }
+        ]
+      }
+    },
+    "/indicators/{indicator_uuid}/tags": {
+      "post": {
+        "tags": [
+          "Indicators"
+        ],
+        "summary": "Add Tags",
+        "description": "Tag an indicator itself (see ``POST /indicators/tags``).",
+        "operationId": "add_tags_indicators__indicator_uuid__tags_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "indicators:tag"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "indicator_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Indicator Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndicatorTags"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorTagsChanged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Indicators"
+        ],
+        "summary": "Remove Tags",
+        "description": "Take local tags off an indicator. Its derived tags stay: an attribute\nor event carrying the same tag still gives it to the indicator.",
+        "operationId": "remove_tags_indicators__indicator_uuid__tags_delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "indicators:tag"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "indicator_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Indicator Uuid"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 20,
+              "description": "A local tag to remove",
+              "title": "Tag"
+            },
+            "description": "A local tag to remove"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorTagsChanged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/indicators": {
       "get": {
         "tags": [
@@ -25423,6 +25597,14 @@
             "title": "Tags",
             "default": []
           },
+          "local_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Local Tags",
+            "default": []
+          },
           "tlp": {
             "anyOf": [
               {
@@ -25883,6 +26065,74 @@
         },
         "type": "object",
         "title": "IndicatorSource"
+      },
+      "IndicatorTags": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tags"
+        ],
+        "title": "IndicatorTags"
+      },
+      "IndicatorTagsChange": {
+        "properties": {
+          "indicators": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Indicators"
+          },
+          "add": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Add",
+            "default": []
+          },
+          "remove": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Remove",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "indicators"
+        ],
+        "title": "IndicatorTagsChange",
+        "description": "Local tags to add to and remove from indicators."
+      },
+      "IndicatorTagsChanged": {
+        "properties": {
+          "indicators": {
+            "type": "integer",
+            "title": "Indicators"
+          }
+        },
+        "type": "object",
+        "required": [
+          "indicators"
+        ],
+        "title": "IndicatorTagsChanged"
       },
       "IndicatorsStatus": {
         "properties": {
@@ -29972,6 +30222,14 @@
             },
             "type": "array",
             "title": "Tags",
+            "default": []
+          },
+          "local_tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Local Tags",
             "default": []
           },
           "tlp": {

@@ -105,7 +105,14 @@ mwlab.send_to_sink("SOC webhook", records=[
 ])
 ```
 
-`mwlab` is otherwise read-only. `enrich` and `send_to_sink` are its only calls that reach outside misp-workbench, and both are audited.
+### Indicators
+
+| Method | Description |
+|---|---|
+| `mwlab.tag_indicator(indicator, tag)` | Put a [local tag](../indicators.md#local-tags) on an indicator: the value itself, kept through rebuilds. `indicator` is its uuid, or a dict with `type` and `value`. Needs `indicators:tag`. Audited under `actor_type=lab_notebook`. |
+| `mwlab.untag_indicator(indicator, tag)` | Take a local tag off an indicator. |
+
+`mwlab` is otherwise read-only. `enrich` and `send_to_sink` are its only calls that reach outside misp-workbench; they and the indicator tags are audited.
 
 ### Convenience
 

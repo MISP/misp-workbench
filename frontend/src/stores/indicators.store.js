@@ -68,6 +68,21 @@ export const useIndicatorsStore = defineStore({
     async get(uuid) {
       return await fetchWrapper.get(`${baseUrl}/${uuid}`);
     },
+    // Local tags: on the value itself, kept through rebuilds.
+    async addTags(uuid, tags) {
+      return await fetchWrapper.post(`${baseUrl}/${uuid}/tags`, { tags });
+    },
+    async removeTags(uuid, tags) {
+      const query = new URLSearchParams(tags.map((t) => ["tag", t]));
+      return await fetchWrapper.delete(`${baseUrl}/${uuid}/tags?${query}`);
+    },
+    async changeTags(indicators, { add = [], remove = [] }) {
+      return await fetchWrapper.post(`${baseUrl}/tags`, {
+        indicators,
+        add,
+        remove,
+      });
+    },
     /**
      * What an indicator is derived from: its attributes, their objects and
      * the events holding them (the newest maxEvents).

@@ -1226,6 +1226,23 @@ async function runTest() {
                     </td>
                     <td>Attach an existing tag (by name) to an attribute.</td>
                   </tr>
+                  <tr>
+                    <td>
+                      <code>ctx.tag_indicator(indicator, tag_name)</code>
+                    </td>
+                    <td>
+                      Put a local tag on an indicator: the value itself, kept
+                      through rebuilds. <code>indicator</code> is its uuid, or a
+                      dict with <code>type</code> and <code>value</code>. Needs
+                      <code>indicators:tag</code> on the owner's role.
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <code>ctx.untag_indicator(indicator, tag_name)</code>
+                    </td>
+                    <td>Take a local tag off an indicator.</td>
+                  </tr>
                 </tbody>
               </table>
 

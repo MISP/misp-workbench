@@ -275,7 +275,7 @@ def select_records(
         built = _above_min_score(built, int(filters["min_score"]))
     records = []
     for record in built:
-        tags = formatters.all_tags(record)
+        tags = formatters.filter_tags(record)
         if include and not _matches(include, tags):
             continue
         if exclude and _matches(exclude, tags):
@@ -379,7 +379,10 @@ def _send_in_batches(sink: sink_models.Sink, batches: Iterator[list[dict]]) -> i
     try:
         pending: list[dict] = []
         for records in batches:
-            pending.extend(records)
+            # Filters have judged them: the indicators' local tags stay here.
+            pending.extend(
+                {k: v for k, v in r.items() if k != "local_tags"} for r in records
+            )
             while len(pending) >= BATCH_SIZE:
                 transport.send(pending[:BATCH_SIZE])
                 sent += BATCH_SIZE
@@ -481,7 +484,7 @@ def deliver_records(
         records = _records_in_profile(filters["profile"], records)
     selected = []
     for record in records:
-        tags = formatters.all_tags(record)
+        tags = formatters.filter_tags(record)
         if types and record["type"] not in types:
             continue
         if include and not _matches(include, tags):
