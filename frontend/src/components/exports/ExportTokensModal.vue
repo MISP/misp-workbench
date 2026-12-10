@@ -3,6 +3,8 @@ import { ref } from "vue";
 import { useExportsStore, useToastsStore } from "@/stores";
 import Timestamp from "@/components/misc/Timestamp.vue";
 import CopyToClipboard from "@/components/misc/CopyToClipboard.vue";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import { faBan } from "@fortawesome/free-solid-svg-icons";
 
 const props = defineProps({
   exportItem: { type: Object, required: true },
@@ -222,9 +224,11 @@ function tokenState(token) {
                       v-if="!t.revoked_at"
                       type="button"
                       class="btn btn-outline-danger btn-sm"
+                      :title="`Revoke ${t.name}`"
+                      :aria-label="`Revoke ${t.name}`"
                       @click="revoke(t)"
                     >
-                      Revoke
+                      <FontAwesomeIcon :icon="faBan" fixed-width />
                     </button>
                   </td>
                 </tr>

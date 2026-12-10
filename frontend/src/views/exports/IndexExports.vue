@@ -6,6 +6,20 @@ import Spinner from "@/components/misc/Spinner.vue";
 import CopyToClipboard from "@/components/misc/CopyToClipboard.vue";
 import ExportScheduleModal from "@/components/exports/ExportScheduleModal.vue";
 import ExportTokensModal from "@/components/exports/ExportTokensModal.vue";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import {
+  faCalendarDays,
+  faCalendarXmark,
+  faDownload,
+  faEllipsisVertical,
+  faKey,
+  faPause,
+  faPen,
+  faPlay,
+  faRotateRight,
+  faSpinner,
+  faTrash,
+} from "@fortawesome/free-solid-svg-icons";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import utc from "dayjs/plugin/utc";
@@ -121,6 +135,15 @@ async function deleteExport(item) {
 }
 
 const runningId = ref(null);
+
+// A run is pending or in progress, or being requested.
+function isBusy(item) {
+  return (
+    runningId.value === item.id ||
+    item.status === "queued" ||
+    item.status === "running"
+  );
+}
 
 async function runExport(item) {
   runningId.value = item.id;
@@ -274,75 +297,262 @@ onUnmounted(() => clearTimeout(pollTimer));
             </span>
           </td>
           <td>
-            <div class="export-actions">
-              <button
-                v-if="item.status === 'completed'"
-                class="btn btn-outline-primary btn-sm"
-                :disabled="downloadingId === item.id"
-                @click="downloadExport(item)"
-              >
-                {{ downloadingId === item.id ? "…" : "Download" }}
-              </button>
-              <template v-if="canCreate">
-                <RouterLink
-                  :to="`/exports/update/${item.id}`"
-                  class="btn btn-outline-secondary btn-sm"
-                  title="Rename or change this export's parameters"
-                >
-                  Edit
-                </RouterLink>
+            <!-- Icon buttons from md up; a menu below, where they don't fit. -->
+            <div
+              class="btn-toolbar d-none d-md-flex flex-nowrap justify-content-end"
+              role="toolbar"
+              :aria-label="`Actions for ${item.name}`"
+            >
+              <div class="btn-group btn-group-sm me-2" role="group">
                 <button
-                  class="btn btn-outline-secondary btn-sm"
+                  type="button"
+                  class="btn btn-outline-primary"
+                  :title="
+                    item.status === 'completed' ? 'Download' : 'Not ready yet'
+                  "
+                  aria-label="Download"
+                  :disabled="
+                    item.status !== 'completed' || downloadingId === item.id
+                  "
+                  @click="downloadExport(item)"
+                >
+                  <FontAwesomeIcon
+                    :icon="downloadingId === item.id ? faSpinner : faDownload"
+                    :spin="downloadingId === item.id"
+                    fixed-width
+                  />
+                </button>
+                <button
+                  v-if="canCreate"
+                  type="button"
+                  class="btn btn-outline-primary"
                   title="URL tokens for security tools to fetch this export"
+                  aria-label="Tokens"
                   @click="tokensModalItem = item"
                 >
-                  Tokens
+                  <FontAwesomeIcon :icon="faKey" fixed-width />
                 </button>
+              </div>
+              <div
+                v-if="canCreate"
+                class="btn-group btn-group-sm me-2"
+                role="group"
+              >
                 <button
-                  class="btn btn-outline-success btn-sm"
-                  title="Re-run this export now (overwrites its file)"
-                  :disabled="
-                    runningId === item.id ||
-                    item.status === 'queued' ||
-                    item.status === 'running'
-                  "
+                  type="button"
+                  class="btn btn-outline-success"
+                  title="Re-run now (overwrites its file)"
+                  aria-label="Run now"
+                  :disabled="isBusy(item)"
                   @click="runExport(item)"
                 >
-                  {{ runningId === item.id ? "…" : "Run now" }}
+                  <FontAwesomeIcon
+                    :icon="runningId === item.id ? faSpinner : faRotateRight"
+                    :spin="runningId === item.id"
+                    fixed-width
+                  />
                 </button>
                 <button
-                  v-if="item.schedule"
-                  class="btn btn-outline-secondary btn-sm"
-                  :title="
-                    item.schedule_enabled ? 'Pause schedule' : 'Resume schedule'
-                  "
-                  @click="toggleScheduleEnabled(item)"
-                >
-                  {{ item.schedule_enabled ? "Pause" : "Resume" }}
-                </button>
-                <button
-                  class="btn btn-outline-secondary btn-sm"
+                  type="button"
+                  class="btn btn-outline-secondary"
                   :title="item.schedule ? 'Edit schedule' : 'Add schedule'"
+                  :aria-label="item.schedule ? 'Edit schedule' : 'Add schedule'"
                   @click="scheduleModalItem = item"
                 >
-                  {{ item.schedule ? "Edit schedule" : "Schedule" }}
+                  <FontAwesomeIcon :icon="faCalendarDays" fixed-width />
                 </button>
                 <button
-                  v-if="item.schedule"
-                  class="btn btn-outline-warning btn-sm"
-                  title="Remove schedule"
+                  type="button"
+                  class="btn"
+                  :class="
+                    item.schedule_enabled
+                      ? 'btn-outline-warning'
+                      : 'btn-outline-success'
+                  "
+                  :title="
+                    !item.schedule
+                      ? 'No schedule'
+                      : item.schedule_enabled
+                        ? 'Pause schedule'
+                        : 'Resume schedule'
+                  "
+                  :aria-label="
+                    item.schedule_enabled ? 'Pause schedule' : 'Resume schedule'
+                  "
+                  :disabled="!item.schedule"
+                  @click="toggleScheduleEnabled(item)"
+                >
+                  <FontAwesomeIcon
+                    :icon="item.schedule_enabled ? faPause : faPlay"
+                    fixed-width
+                  />
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline-warning"
+                  :title="item.schedule ? 'Remove schedule' : 'No schedule'"
+                  aria-label="Remove schedule"
+                  :disabled="!item.schedule"
                   @click="unschedule(item)"
                 >
-                  Unschedule
+                  <FontAwesomeIcon :icon="faCalendarXmark" fixed-width />
                 </button>
-              </template>
-              <button
-                v-if="canDelete"
-                class="btn btn-outline-danger btn-sm"
-                @click="deleteExport(item)"
+              </div>
+              <div
+                v-if="canCreate || canDelete"
+                class="btn-group btn-group-sm"
+                role="group"
               >
-                Delete
+                <RouterLink
+                  v-if="canCreate"
+                  :to="`/exports/update/${item.id}`"
+                  class="btn btn-outline-primary"
+                  title="Edit: rename or change its parameters"
+                  aria-label="Edit"
+                >
+                  <FontAwesomeIcon :icon="faPen" fixed-width />
+                </RouterLink>
+                <button
+                  v-if="canDelete"
+                  type="button"
+                  class="btn btn-outline-danger"
+                  title="Delete"
+                  aria-label="Delete"
+                  @click="deleteExport(item)"
+                >
+                  <FontAwesomeIcon :icon="faTrash" fixed-width />
+                </button>
+              </div>
+            </div>
+            <div class="dropdown d-md-none text-end">
+              <button
+                type="button"
+                class="btn btn-outline-secondary btn-sm"
+                data-bs-toggle="dropdown"
+                aria-expanded="false"
+                :aria-label="`Actions for ${item.name}`"
+              >
+                <FontAwesomeIcon :icon="faEllipsisVertical" fixed-width />
               </button>
+              <ul class="dropdown-menu dropdown-menu-end">
+                <li>
+                  <button
+                    type="button"
+                    class="dropdown-item"
+                    :disabled="
+                      item.status !== 'completed' || downloadingId === item.id
+                    "
+                    @click="downloadExport(item)"
+                  >
+                    <FontAwesomeIcon
+                      :icon="faDownload"
+                      fixed-width
+                      class="me-2"
+                    />Download
+                  </button>
+                </li>
+                <template v-if="canCreate">
+                  <li>
+                    <button
+                      type="button"
+                      class="dropdown-item"
+                      @click="tokensModalItem = item"
+                    >
+                      <FontAwesomeIcon
+                        :icon="faKey"
+                        fixed-width
+                        class="me-2"
+                      />Tokens
+                    </button>
+                  </li>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li>
+                    <button
+                      type="button"
+                      class="dropdown-item"
+                      :disabled="isBusy(item)"
+                      @click="runExport(item)"
+                    >
+                      <FontAwesomeIcon
+                        :icon="faRotateRight"
+                        fixed-width
+                        class="me-2"
+                      />Run now
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class="dropdown-item"
+                      @click="scheduleModalItem = item"
+                    >
+                      <FontAwesomeIcon
+                        :icon="faCalendarDays"
+                        fixed-width
+                        class="me-2"
+                      />{{ item.schedule ? "Edit schedule" : "Add schedule" }}
+                    </button>
+                  </li>
+                  <template v-if="item.schedule">
+                    <li>
+                      <button
+                        type="button"
+                        class="dropdown-item"
+                        @click="toggleScheduleEnabled(item)"
+                      >
+                        <FontAwesomeIcon
+                          :icon="item.schedule_enabled ? faPause : faPlay"
+                          fixed-width
+                          class="me-2"
+                        />{{
+                          item.schedule_enabled
+                            ? "Pause schedule"
+                            : "Resume schedule"
+                        }}
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        class="dropdown-item"
+                        @click="unschedule(item)"
+                      >
+                        <FontAwesomeIcon
+                          :icon="faCalendarXmark"
+                          fixed-width
+                          class="me-2"
+                        />Remove schedule
+                      </button>
+                    </li>
+                  </template>
+                  <li><hr class="dropdown-divider" /></li>
+                  <li>
+                    <RouterLink
+                      :to="`/exports/update/${item.id}`"
+                      class="dropdown-item"
+                    >
+                      <FontAwesomeIcon
+                        :icon="faPen"
+                        fixed-width
+                        class="me-2"
+                      />Edit
+                    </RouterLink>
+                  </li>
+                </template>
+                <li v-if="canDelete">
+                  <button
+                    type="button"
+                    class="dropdown-item text-danger"
+                    @click="deleteExport(item)"
+                  >
+                    <FontAwesomeIcon
+                      :icon="faTrash"
+                      fixed-width
+                      class="me-2"
+                    />Delete
+                  </button>
+                </li>
+              </ul>
             </div>
           </td>
         </tr>
@@ -363,28 +573,3 @@ onUnmounted(() => clearTimeout(pollTimer));
     @close="scheduleModalItem = null"
   />
 </template>
-
-<style scoped>
-/* Up to six buttons: stacked at equal width on narrow screens, in
-   right-aligned rows on wide ones, always with room between them. */
-.export-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.25rem;
-  width: max-content;
-  margin-left: auto;
-}
-.export-actions .btn {
-  white-space: nowrap;
-}
-@media (min-width: 1200px) {
-  .export-actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    width: auto;
-    max-width: 20rem;
-  }
-}
-</style>

@@ -4,6 +4,13 @@ import { storeToRefs } from "pinia";
 import { useDetectionProfilesStore, useToastsStore } from "@/stores";
 import Spinner from "@/components/misc/Spinner.vue";
 import { router } from "@/router";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import {
+  faCodeCompare,
+  faMagnifyingGlass,
+  faPen,
+  faTrash,
+} from "@fortawesome/free-solid-svg-icons";
 
 const profilesStore = useDetectionProfilesStore();
 const toastsStore = useToastsStore();
@@ -150,30 +157,44 @@ async function remove(profile) {
                 {{ counts[p.id]?.toLocaleString() ?? "…" }}
               </td>
               <td class="text-end text-nowrap">
-                <button
-                  class="btn btn-outline-secondary btn-sm me-1"
-                  title="Open its indicators in Explore, as a query you can edit"
-                  @click="explore(p)"
-                >
-                  Explore
-                </button>
-                <RouterLink
-                  :to="`/detection-profiles/${p.id}/changes`"
-                  class="btn btn-outline-secondary btn-sm me-1"
-                  title="What its next run changes, and its recent runs"
-                  >Changes</RouterLink
-                >
-                <RouterLink
-                  :to="`/detection-profiles/update/${p.id}`"
-                  class="btn btn-outline-primary btn-sm me-1"
-                  >Edit</RouterLink
-                >
-                <button
-                  class="btn btn-outline-danger btn-sm"
-                  @click="remove(p)"
-                >
-                  Delete
-                </button>
+                <div class="btn-group btn-group-sm me-2" role="group">
+                  <button
+                    type="button"
+                    class="btn btn-outline-primary"
+                    title="Open its indicators in Explore, as a query you can edit"
+                    aria-label="Explore"
+                    @click="explore(p)"
+                  >
+                    <FontAwesomeIcon :icon="faMagnifyingGlass" fixed-width />
+                  </button>
+                  <RouterLink
+                    :to="`/detection-profiles/${p.id}/changes`"
+                    class="btn btn-outline-primary"
+                    title="Changes: what its next run changes, and its recent runs"
+                    aria-label="Changes"
+                  >
+                    <FontAwesomeIcon :icon="faCodeCompare" fixed-width />
+                  </RouterLink>
+                </div>
+                <div class="btn-group btn-group-sm" role="group">
+                  <RouterLink
+                    :to="`/detection-profiles/update/${p.id}`"
+                    class="btn btn-outline-primary"
+                    title="Edit"
+                    aria-label="Edit"
+                  >
+                    <FontAwesomeIcon :icon="faPen" fixed-width />
+                  </RouterLink>
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger"
+                    title="Delete"
+                    aria-label="Delete"
+                    @click="remove(p)"
+                  >
+                    <FontAwesomeIcon :icon="faTrash" fixed-width />
+                  </button>
+                </div>
               </td>
             </tr>
             <tr v-if="!profiles.length">

@@ -8,6 +8,14 @@ import Spinner from "@/components/misc/Spinner.vue";
 import Timestamp from "@/components/misc/Timestamp.vue";
 import CopyToClipboard from "@/components/misc/CopyToClipboard.vue";
 import EdlFormModal from "@/components/edls/EdlFormModal.vue";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import {
+  faBan,
+  faPen,
+  faRotateRight,
+  faSpinner,
+  faTrash,
+} from "@fortawesome/free-solid-svg-icons";
 
 const props = defineProps({ id: { type: [String, Number], required: true } });
 
@@ -153,30 +161,44 @@ function tokenState(token) {
             >disabled</span
           >
         </h4>
-        <div v-if="canManage" class="d-flex gap-2">
-          <button
-            type="button"
-            class="btn btn-outline-secondary btn-sm"
-            :disabled="building"
-            @click="rebuild"
-          >
-            {{ building ? "Rebuilding…" : "Rebuild now" }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline-primary btn-sm"
-            data-bs-toggle="modal"
-            data-bs-target="#edlEditModal"
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline-danger btn-sm"
-            @click="remove"
-          >
-            Delete
-          </button>
+        <div v-if="canManage" class="btn-toolbar flex-nowrap" role="toolbar">
+          <div class="btn-group btn-group-sm me-2" role="group">
+            <button
+              type="button"
+              class="btn btn-outline-success"
+              :disabled="building"
+              title="Rebuild now, rather than at its next refresh"
+              aria-label="Rebuild now"
+              @click="rebuild"
+            >
+              <FontAwesomeIcon
+                :icon="building ? faSpinner : faRotateRight"
+                :spin="building"
+                fixed-width
+              />
+            </button>
+          </div>
+          <div class="btn-group btn-group-sm" role="group">
+            <button
+              type="button"
+              class="btn btn-outline-primary"
+              data-bs-toggle="modal"
+              data-bs-target="#edlEditModal"
+              title="Edit"
+              aria-label="Edit"
+            >
+              <FontAwesomeIcon :icon="faPen" fixed-width />
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-danger"
+              title="Delete"
+              aria-label="Delete"
+              @click="remove"
+            >
+              <FontAwesomeIcon :icon="faTrash" fixed-width />
+            </button>
+          </div>
         </div>
       </div>
       <div class="card-body">
@@ -337,9 +359,11 @@ function tokenState(token) {
                     v-if="!t.revoked_at"
                     type="button"
                     class="btn btn-outline-danger btn-sm"
+                    :title="`Revoke ${t.name}`"
+                    :aria-label="`Revoke ${t.name}`"
                     @click="revoke(t)"
                   >
-                    Revoke
+                    <FontAwesomeIcon :icon="faBan" fixed-width />
                   </button>
                 </td>
               </tr>

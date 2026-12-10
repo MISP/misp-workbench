@@ -8,6 +8,8 @@ import { router } from "@/router";
 import Spinner from "@/components/misc/Spinner.vue";
 import Timestamp from "@/components/misc/Timestamp.vue";
 import AlertReceiverFormModal from "@/components/alertReceivers/AlertReceiverFormModal.vue";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import { faPen, faTrash } from "@fortawesome/free-solid-svg-icons";
 
 const receiversStore = useAlertReceiversStore();
 const toastsStore = useToastsStore();
@@ -140,20 +142,26 @@ async function remove(receiver) {
                 >
               </td>
               <td v-if="canManage" class="text-end text-nowrap">
-                <button
-                  type="button"
-                  class="btn btn-outline-primary btn-sm me-1"
-                  @click="edit(r)"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-outline-danger btn-sm"
-                  @click="remove(r)"
-                >
-                  Delete
-                </button>
+                <div class="btn-group btn-group-sm" role="group">
+                  <button
+                    type="button"
+                    class="btn btn-outline-primary"
+                    title="Edit"
+                    aria-label="Edit"
+                    @click="edit(r)"
+                  >
+                    <FontAwesomeIcon :icon="faPen" fixed-width />
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger"
+                    title="Delete"
+                    aria-label="Delete"
+                    @click="remove(r)"
+                  >
+                    <FontAwesomeIcon :icon="faTrash" fixed-width />
+                  </button>
+                </div>
               </td>
             </tr>
             <tr v-if="!receivers.length">

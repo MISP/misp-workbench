@@ -8,6 +8,13 @@ import { router } from "@/router";
 import Spinner from "@/components/misc/Spinner.vue";
 import Timestamp from "@/components/misc/Timestamp.vue";
 import EdlFormModal from "@/components/edls/EdlFormModal.vue";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import {
+  faPen,
+  faRotateRight,
+  faSpinner,
+  faTrash,
+} from "@fortawesome/free-solid-svg-icons";
 
 const edlsStore = useEdlsStore();
 const toastsStore = useToastsStore();
@@ -163,29 +170,42 @@ async function remove(edl) {
               </td>
               <td class="text-end">{{ e.active_tokens }}</td>
               <td v-if="canManage" class="text-end text-nowrap">
-                <button
-                  type="button"
-                  class="btn btn-outline-secondary btn-sm me-1"
-                  :disabled="building.has(e.id)"
-                  title="Build it now, rather than at its next refresh"
-                  @click="rebuild(e)"
-                >
-                  {{ building.has(e.id) ? "Rebuilding…" : "Rebuild" }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-outline-primary btn-sm me-1"
-                  @click="edit(e)"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-outline-danger btn-sm"
-                  @click="remove(e)"
-                >
-                  Delete
-                </button>
+                <div class="btn-group btn-group-sm me-2" role="group">
+                  <button
+                    type="button"
+                    class="btn btn-outline-success"
+                    :disabled="building.has(e.id)"
+                    title="Rebuild now, rather than at its next refresh"
+                    aria-label="Rebuild"
+                    @click="rebuild(e)"
+                  >
+                    <FontAwesomeIcon
+                      :icon="building.has(e.id) ? faSpinner : faRotateRight"
+                      :spin="building.has(e.id)"
+                      fixed-width
+                    />
+                  </button>
+                </div>
+                <div class="btn-group btn-group-sm" role="group">
+                  <button
+                    type="button"
+                    class="btn btn-outline-primary"
+                    title="Edit"
+                    aria-label="Edit"
+                    @click="edit(e)"
+                  >
+                    <FontAwesomeIcon :icon="faPen" fixed-width />
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-outline-danger"
+                    title="Delete"
+                    aria-label="Delete"
+                    @click="remove(e)"
+                  >
+                    <FontAwesomeIcon :icon="faTrash" fixed-width />
+                  </button>
+                </div>
               </td>
             </tr>
             <tr v-if="!edls.length">
