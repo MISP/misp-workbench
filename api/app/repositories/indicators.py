@@ -428,6 +428,9 @@ def build_indicator(
     tag_names.update(validation_tag(issue) for issue in validation_issues)
     # Analysts' tags on the value itself (see indicator_tags), never TLP.
     local_tags = sorted(set(local_tags or []))
+    # Those no attribute or event gives it too: what sinks leave out of
+    # their payloads (a tag a source also reports is the source's to send).
+    local_only = [t for t in local_tags if t not in tag_names]
     tag_names.update(local_tags)
     tags, tlp, galaxies = merge_tags(tag_names)
 
@@ -494,6 +497,7 @@ def build_indicator(
     # Only when there are some: indicators without any keep their checksum.
     if local_tags:
         doc["local_tags"] = local_tags
+        doc["local_only_tags"] = local_only
     doc["checksum"] = hashlib.sha256(
         json.dumps(doc, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()

@@ -106,6 +106,8 @@ class TestBuild:
         doc = self._build(["campaign:acme", "campaign:derived"])
         assert doc["tags"] == ["campaign:acme", "campaign:derived", "tlp:green"]
         assert doc["local_tags"] == ["campaign:acme", "campaign:derived"]
+        # campaign:derived is a source's too, so sinks still send it.
+        assert doc["local_only_tags"] == ["campaign:acme"]
         assert doc["tlp"] == "tlp:green"
 
     def test_none_leaves_the_document_as_it_was(self):
@@ -119,17 +121,23 @@ class TestBuild:
 class TestSinks:
     INDICATOR = {
         "uuid": "x",
-        "tags": ["campaign:acme", "tlp:green"],
-        "local_tags": ["campaign:acme"],
+        "tags": ["campaign:acme", "campaign:derived", "tlp:green"],
+        "local_tags": ["campaign:acme", "campaign:derived"],
+        "local_only_tags": ["campaign:acme"],
     }
 
     def _record(self):
         record = formatters.build_record({"type": "domain", "value": C2}, {})
         return formatters.with_indicator(record, self.INDICATOR)
 
+    def test_a_tag_a_source_reports_too_is_sent(self):
+        # campaign:derived comes from another attribute of the value as
+        # well as from an analyst: the source's tag reaches the payload.
+        assert "campaign:derived" in self._record()["tags"]
+
     def test_filters_see_them_payloads_dont(self):
         record = self._record()
-        assert record["tags"] == ["tlp:green"]
+        assert record["tags"] == ["campaign:derived", "tlp:green"]
         assert "campaign:acme" in formatters.filter_tags(record)
         assert "campaign:acme" not in formatters.all_tags(record)
 
@@ -140,7 +148,7 @@ class TestSinks:
         sinks_repository._send_in_batches(
             SimpleNamespace(type="webhook", config={}), iter([[self._record()]])
         )
-        assert [r["tags"] for r in sent] == [["tlp:green"]]
+        assert [r["tags"] for r in sent] == [["campaign:derived", "tlp:green"]]
         assert "local_tags" not in sent[0]
 
 

@@ -234,7 +234,8 @@ written into events you may not own (feeds, MISP servers).
 - **Local.** They are never written to attributes or events, so MISP servers
   and attribute-level exports never get them. Indicator-level outputs
   (indicator exports, detection formats, EDLs) carry the indicator's `tags`,
-  local ones included. Sinks filter on them, but don't send them.
+  local ones included. Sinks filter on them, but don't send them
+  (unless a source gives the indicator the same tag).
 - **No TLP.** TLP comes from the sources: `tlp:*` and
   `workbench:validation=…` tags can't be local.
 - **Removing one** leaves the derived tags: an attribute or event carrying the

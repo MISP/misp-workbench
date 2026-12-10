@@ -134,14 +134,16 @@ def with_indicator(record: dict, indicator: dict) -> dict:
 
     Its tags become the indicator's merged tags (those of every attribute and
     event carrying the value) on top of its own, so tag filters judge the
-    value, not the one attribute. The indicator's local tags are kept apart,
-    in ``local_tags``: filters see them, payloads don't. Its own are kept: the indicator may predate
+    value, not the one attribute. The indicator's local tags that no source
+    gives it are kept apart, in ``local_tags``: filters see them, payloads
+    don't. Its own are kept: the indicator may predate
     a tag just added to the attribute, and a filter must still see that tag.
     """
     sightings = indicator.get("sightings") or {}
-    # Not its local tags: those stay out of what is sent (see
-    # indicator_tags), and only count in the sink's filters (filter_tags).
-    local = set(indicator.get("local_tags") or [])
+    # Not the tags only analysts gave it: those stay out of what is sent
+    # (see indicator_tags), and only count in the sink's filters
+    # (filter_tags). One a source reports too is the source's, and is sent.
+    local = set(indicator.get("local_only_tags") or [])
     derived = [t for t in indicator.get("tags") or [] if t not in local]
     tags = list(dict.fromkeys([*record["tags"], *derived]))
     return {
