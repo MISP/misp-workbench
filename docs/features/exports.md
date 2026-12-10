@@ -75,22 +75,68 @@ can always fetch the same URL for the latest results.
     <img src="../../screenshots/exports/misp-workbench-1_exports_new-export.png#only-light" style="height: 500px;">
     <img src="../../screenshots/exports/misp-workbench-1_exports_new-export-dark.png#only-dark" style="height: 500px;">
 
-3. Click ***Create Export***. The job is queued and runs immediately; the list
+3. Check the **Preview** under the form: how many records the query (and
+   profile) select, and the first lines of the output in the chosen format:
+   the Suricata rules, RPZ records, CDB lines, CSV or NDJSON rows the file
+   will hold. It follows every change, so a wrong query or format option
+   shows before anything is created; a query OpenSearch refuses shows its
+   error there.
+
+    <img src="../../screenshots/exports/misp-workbench-8_exports_preview.png#only-light" alt="The preview of a Suricata export, its rules in drop mode" style="max-width: 100%; height: auto;">
+    <img src="../../screenshots/exports/misp-workbench-8_exports_preview-dark.png#only-dark" alt="The preview of a Suricata export, its rules in drop mode" style="max-width: 100%; height: auto;">
+
+4. Click ***Create Export***. The job is queued and runs immediately; the list
    polls until it settles to `completed` or `failed`.
-4. Once `completed`, click ***Download*** to fetch the file.
+5. Once `completed`, click ***Download*** to fetch the file.
 
 Use ***Run now*** on any row to re-run an export on demand — it re-executes the
 stored query and overwrites the existing file in place.
 
 Alternatively, from the ***explore*** view use the ***Save as export…*** option
-in the Download menu — it opens the export dialog pre-filled with the current
-query.
+in the Download menu — it opens the same form, preview included, pre-filled
+with the current query.
 
 <img src="../../screenshots/exports/misp-workbench-2_exports_save-as-export-menu.png#only-light" style="max-width: 100%; height: auto;">
 <img src="../../screenshots/exports/misp-workbench-2_exports_save-as-export-menu-dark.png#only-dark" style="max-width: 100%; height: auto;">
 
 <img src="../../screenshots/exports/misp-workbench-3_exports_save-as-export-modal.png#only-light" style="height: 500px;">
 <img src="../../screenshots/exports/misp-workbench-3_exports_save-as-export-modal-dark.png#only-dark" style="height: 500px;">
+
+### Previewing
+
+The preview is what a run would write, by the same code, from the first
+records (20 for the formats built in memory, about as many lines for the
+streamed ones). Nothing is created or stored. It shows the warninglist
+filtering a run applies, and a profile's indicators as the profile last
+released them: a run of a [gated](detection-profiles.md) profile releases its
+held changes first, so its file can differ by those. JSON, MISP and STIX are
+shown indented; the file itself may be compact.
+
+The API is `POST /exports/preview`, with the body of a new export (no name or
+schedule needed). It answers `matching` (how many records the query selects),
+`unit`, `sample` (the beginning of the output), `truncated`, `capped_at` (the
+record cap, when a format built in memory exceeds it) and `error` (a query
+OpenSearch refuses, a missing profile). Parameters a new export would be
+refused for get a `422`.
+
+## Editing an _Export_
+
+***Edit*** on a row opens the same form, preview included, on that export.
+Saving keeps its id, its download and feed URLs and its tokens:
+
+- a rename keeps the stored file;
+- changing what it holds (query, profile, index, format, format options,
+  distribution, incremental) discards the file and runs the export again. An
+  incremental export's deltas go too, and feed consumers are told to start
+  over from the full feed. While a run is in progress, only renaming is
+  possible.
+
+The schedule is changed with ***Edit schedule***. The API is
+`PATCH /exports/{id}` with only the fields that change.
+
+Creating, editing, rescheduling and deleting an export are audited
+(`export.created`, `export.updated` with each changed field's old and new
+value, `export.schedule_updated`, `export.deleted`).
 
 ## Scheduling
 
@@ -323,6 +369,8 @@ Required scopes: `exports:create`
 |---|---|---|---|
 | `GET` | `/exports/` | List all exports (paginated) | `exports:read` |
 | `POST` | `/exports/` | Create an export (runs immediately) | `exports:create` |
+| `POST` | `/exports/preview` | What an export would hold, without creating it | `exports:create` |
+| `PATCH` | `/exports/{id}` | Rename an export or change what it holds (re-runs it) | `exports:create` |
 | `POST` | `/exports/{id}/run` | Re-run an export in place (overwrites its file) | `exports:create` |
 | `GET` | `/exports/{id}` | Get an export | `exports:read` |
 | `PATCH` | `/exports/{id}/schedule` | Set, pause/resume, or clear the schedule | `exports:create` |

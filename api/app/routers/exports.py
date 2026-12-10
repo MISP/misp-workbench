@@ -105,6 +105,21 @@ async def get_exports(
     return exports_repository.get_exports(db, user_id=user.id, params=params)
 
 
+@router.post("/exports/preview", response_model=export_schemas.ExportPreviewResult)
+def preview_export(
+    preview: export_schemas.ExportPreview,
+    db: Session = Depends(get_db),
+    user: user_schemas.User = Security(
+        get_current_active_user, scopes=["exports:create"]
+    ),
+):
+    """What an export with these parameters would hold, without creating it:
+    how many records its query selects and the beginning of its output, in
+    its format. Checked by the same rules as a new export (a 422 otherwise);
+    a query OpenSearch refuses comes back as ``error``."""
+    return exports_repository.preview_export(db, preview)
+
+
 @router.post(
     "/exports/",
     response_model=export_schemas.Export,
@@ -112,12 +127,22 @@ async def get_exports(
 )
 async def create_export(
     export: export_schemas.ExportCreate,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["exports:create"]
     ),
 ):
     db_export = exports_repository.create_export(db, export=export, user_id=user.id)
+    _audit(
+        db,
+        request,
+        user,
+        "export.created",
+        db_export,
+        **_parameters(db_export),
+    )
+    db.commit()
     result = tasks.run_export.delay(db_export.id)
     exports_repository.set_celery_task_id(db, db_export.id, result.id)
     db.refresh(db_export)
@@ -167,6 +192,7 @@ async def get_export_by_id(
 async def update_export(
     export_id: int,
     payload: export_schemas.ExportUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["exports:create"]
@@ -181,6 +207,8 @@ async def update_export(
     while a run is in progress. The schedule is edited with
     PATCH /exports/{id}/schedule.
     """
+    existing = exports_repository.get_export_by_id(db, export_id, user.id)
+    before = _parameters(existing, with_name=True) if existing else {}
     try:
         db_export, rerun = exports_repository.update_export(
             db, export_id=export_id, user_id=user.id, payload=payload
@@ -193,6 +221,17 @@ async def update_export(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Export not found"
         )
+    after = _parameters(db_export, with_name=True)
+    changed = {
+        field: {"from": before.get(field), "to": value}
+        for field, value in after.items()
+        if before.get(field) != value
+    }
+    if changed:
+        _audit(
+            db, request, user, "export.updated", db_export, changes=changed, rerun=rerun
+        )
+        db.commit()
     if rerun:
         result = tasks.run_export.delay(db_export.id)
         exports_repository.set_celery_task_id(db, db_export.id, result.id)
@@ -204,6 +243,7 @@ async def update_export(
 async def update_export_schedule(
     export_id: int,
     payload: export_schemas.ExportScheduleUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["exports:create"]
@@ -216,6 +256,17 @@ async def update_export_schedule(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Export not found"
         )
+    _audit(
+        db,
+        request,
+        user,
+        "export.schedule_updated",
+        db_export,
+        schedule=_jsonable(db_export.schedule),
+        schedule_enabled=db_export.schedule_enabled,
+    )
+    db.commit()
+    db.refresh(db_export)
     return db_export
 
 
@@ -342,11 +393,16 @@ async def _feed_response(
 @router.delete("/exports/{export_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_export(
     export_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["exports:delete"]
     ),
 ):
+    db_export = _get_owned_export(db, export_id, user.id)
+    # Recorded first: the row (and its id) is gone afterwards.
+    _audit(db, request, user, "export.deleted", db_export, **_parameters(db_export))
+    db.flush()
     result = exports_repository.delete_export(db, export_id=export_id, user_id=user.id)
     if result is None:
         raise HTTPException(
@@ -378,6 +434,18 @@ class RedactTokens(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(RedactTokens())
+
+
+def _jsonable(value):
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    return value
+
+
+def _parameters(db_export, with_name: bool = False) -> dict:
+    """What an export holds, as its audit records give it."""
+    fields = (("name",) if with_name else ()) + export_schemas.CONTENT_FIELDS
+    return {field: _jsonable(getattr(db_export, field)) for field in fields}
 
 
 def _audit(db, request, user, action: str, db_export, **metadata) -> None:

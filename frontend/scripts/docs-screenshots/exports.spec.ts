@@ -40,14 +40,21 @@ async function createExport(
   await page.request.post(`${API_BASE}/exports/`, { headers, data: body });
 }
 
+/** The form's preview, settled: its count shown, no request in flight. */
+async function previewSettled(scope: Page | ReturnType<Page["locator"]>) {
+  await expect(scope.locator("[data-test=preview-count]")).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
 test.describe("Exports screenshots", () => {
   test.beforeEach(async ({ page }) => {
     await applyTheme(page);
   });
 
   test("1 — new export form with schedule", async ({ page }) => {
-    // The create form is the full-page AddExport view, capped at 720px.
-    await page.setViewportSize({ width: 1200, height: 1400 });
+    // The create form is the full-page AddExport view, capped at 880px.
+    await page.setViewportSize({ width: 1200, height: 1900 });
     await page.goto("/exports/add");
 
     await page.fill("#export-name", "Network IOCs — daily");
@@ -56,6 +63,7 @@ test.describe("Exports screenshots", () => {
     await expect(
       page.locator("label[for=export-schedule-enabled]"),
     ).toBeVisible();
+    await previewSettled(page);
     await pinForCapture(page);
 
     await capture(
@@ -93,7 +101,7 @@ test.describe("Exports screenshots", () => {
   });
 
   test("3 — save as export modal with schedule", async ({ page }) => {
-    await page.setViewportSize({ width: 1400, height: 1400 });
+    await page.setViewportSize({ width: 1400, height: 2000 });
     await page.goto("/explore");
     await expect(page.locator("input.form-control.text-console")).toBeVisible();
     // Use "*" so the events tab has results — a query matching only
@@ -119,6 +127,7 @@ test.describe("Exports screenshots", () => {
     await expect(modal.getByText("New Export")).toBeVisible();
     await modal.locator("#modal-export-name").fill("Network IOCs — daily");
     await modal.locator("#export-schedule-enabled").check();
+    await previewSettled(modal);
     await pinForCapture(page);
 
     await capture(
@@ -200,7 +209,7 @@ test.describe("Exports screenshots", () => {
   });
 
   test("6 — new incremental NDJSON feed", async ({ page }) => {
-    await page.setViewportSize({ width: 1200, height: 1700 });
+    await page.setViewportSize({ width: 1200, height: 2200 });
     await page.goto("/exports/add");
 
     await page.fill("#export-name", "SIEM IOC feed (incremental)");
@@ -209,12 +218,35 @@ test.describe("Exports screenshots", () => {
     await page.locator("#export-incremental").check();
     await page.locator("#export-schedule-enabled").check();
     await expect(page.getByText(/incremental feed/i).first()).toBeVisible();
+    await previewSettled(page);
     await pinForCapture(page);
 
     await capture(
       page.locator(".card").first(),
       FEATURE,
       "misp-workbench-6_exports_new-incremental-feed",
+    );
+  });
+
+  test("8 — preview of Suricata rules while creating", async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 1400 });
+    await page.goto("/exports/add");
+
+    await page.fill("#export-name", "Suricata — C2 infrastructure");
+    await page.fill("#export-query", "type:ip-dst OR type:domain");
+    await page.selectOption("#export-format", "suricata");
+    await page.selectOption("#export-rule-action", "drop");
+    await expect(page.locator("[data-test=preview-sample]")).toContainText(
+      "drop",
+      { timeout: 15_000 },
+    );
+    await previewSettled(page);
+    await pinForCapture(page);
+
+    await capture(
+      page.locator("section", { hasText: "Preview" }).first(),
+      FEATURE,
+      "misp-workbench-8_exports_preview",
     );
   });
 

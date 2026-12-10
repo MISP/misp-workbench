@@ -48,6 +48,10 @@ export const useExportsStore = defineStore({
         .patch(`${baseUrl}/${id}`, payload)
         .finally(() => (this.status.creating = false));
     },
+    // What an export with these parameters would hold; nothing is created.
+    async preview(payload) {
+      return await fetchWrapper.post(`${baseUrl}/preview`, payload);
+    },
     async updateSchedule(id, payload) {
       return await fetchWrapper.patch(`${baseUrl}/${id}/schedule`, payload);
     },
