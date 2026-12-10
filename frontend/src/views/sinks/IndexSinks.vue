@@ -8,6 +8,13 @@ import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import utc from "dayjs/plugin/utc";
 import { authHelper } from "@/helpers";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import {
+  faPaperPlane,
+  faPen,
+  faSpinner,
+  faTrash,
+} from "@fortawesome/free-solid-svg-icons";
 
 dayjs.extend(relativeTime);
 dayjs.extend(utc);
@@ -131,7 +138,7 @@ async function remove(sink) {
         class="btn btn-primary btn-sm"
         @click="router.push('/sinks/add')"
       >
-        New Sink
+        + New Sink
       </button>
     </div>
     <div class="card-body">
@@ -227,29 +234,51 @@ async function remove(sink) {
                     @change="toggleEnabled(sink)"
                   />
                 </div>
-                <button
+                <div
                   v-if="canTest"
-                  class="btn btn-outline-success btn-sm me-1"
-                  title="Send one test indicator (192.0.2.1) now"
-                  :disabled="testingId === sink.id"
-                  @click="sendTest(sink)"
+                  class="btn-group btn-group-sm me-2"
+                  role="group"
                 >
-                  {{ testingId === sink.id ? "…" : "Test" }}
-                </button>
-                <button
-                  v-if="canUpdate"
-                  class="btn btn-outline-primary btn-sm me-1"
-                  @click="router.push(`/sinks/update/${sink.id}`)"
+                  <button
+                    type="button"
+                    class="btn btn-outline-success"
+                    title="Send one test indicator (192.0.2.1) now"
+                    aria-label="Send a test"
+                    :disabled="testingId === sink.id"
+                    @click="sendTest(sink)"
+                  >
+                    <FontAwesomeIcon
+                      :icon="testingId === sink.id ? faSpinner : faPaperPlane"
+                      :spin="testingId === sink.id"
+                      fixed-width
+                    />
+                  </button>
+                </div>
+                <div
+                  v-if="canUpdate || canDelete"
+                  class="btn-group btn-group-sm"
+                  role="group"
                 >
-                  Edit
-                </button>
-                <button
-                  v-if="canDelete"
-                  class="btn btn-outline-danger btn-sm"
-                  @click="remove(sink)"
-                >
-                  Delete
-                </button>
+                  <RouterLink
+                    v-if="canUpdate"
+                    :to="`/sinks/update/${sink.id}`"
+                    class="btn btn-outline-primary"
+                    title="Edit"
+                    aria-label="Edit"
+                  >
+                    <FontAwesomeIcon :icon="faPen" fixed-width />
+                  </RouterLink>
+                  <button
+                    v-if="canDelete"
+                    type="button"
+                    class="btn btn-outline-danger"
+                    title="Delete"
+                    aria-label="Delete"
+                    @click="remove(sink)"
+                  >
+                    <FontAwesomeIcon :icon="faTrash" fixed-width />
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
