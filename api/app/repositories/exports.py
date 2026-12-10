@@ -1079,7 +1079,8 @@ def _preview_records(db: Session, preview, client) -> dict:
         try:
             text = json.dumps(json.loads(text), indent=2, default=str) + "\n"
         except ValueError:
-            pass
+            # Not JSON after all: shown as the converter wrote it.
+            logger.debug("preview of a %s export is not JSON", preview.format)
     sample, clipped = _clip(text, 10_000)
     return {
         "matching": matching,
