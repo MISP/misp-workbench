@@ -37,8 +37,9 @@ def _session() -> Iterator[Session]:
 class MwLab:
     """Analyst SDK bound to a single ``(user_id, notebook_id)``.
 
-    Read-only, with two audited exceptions that reach outside: ``enrich``
-    (third-party module APIs) and ``send_to_sink`` (outbound sinks).
+    Read-only, with audited exceptions: ``enrich`` (third-party module
+    APIs), ``send_to_sink`` (outbound sinks), and ``tag_indicator`` /
+    ``untag_indicator`` (analysts' tags on indicators).
     """
 
     def __init__(self, *, user_id: int, notebook_id: int):
@@ -248,6 +249,39 @@ class MwLab:
                 event_uuid=event_uuid,
                 records=records,
                 apply_filters=apply_filters,
+                actor_type="lab_notebook",
+                actor_credential_id=self.notebook_id,
+                audit_metadata={"notebook_id": self.notebook_id},
+            )
+
+    # ── indicator curation ─────────────────────────────────────────────────
+
+    def tag_indicator(self, indicator, tag: str) -> dict:
+        """Tag an indicator itself: the value, whichever sources report it,
+        kept through rebuilds. ``indicator`` is its uuid, or a dict with
+        ``type`` and ``value`` (an indicator or an attribute). Needs the
+        ``indicators:tag`` scope. TLP tags can't be local."""
+        return self._change_indicator_tags(indicator, add=[tag])
+
+    def untag_indicator(self, indicator, tag: str) -> dict:
+        """Take a local tag off an indicator (see ``tag_indicator``)."""
+        return self._change_indicator_tags(indicator, remove=[tag])
+
+    def _change_indicator_tags(self, indicator, add=(), remove=()) -> dict:
+        from app.models import user as user_models
+        from app.repositories import indicator_tags
+
+        with _session() as db:
+            if not indicator_tags.may_tag(db.get(user_models.User, self.user_id)):
+                raise PermissionError(
+                    "tagging indicators takes the indicators:tag scope"
+                )
+            return indicator_tags.change(
+                db,
+                [indicator_tags.indicator_ref(indicator)],
+                add=add,
+                remove=remove,
+                user_id=self.user_id,
                 actor_type="lab_notebook",
                 actor_credential_id=self.notebook_id,
                 audit_metadata={"notebook_id": self.notebook_id},

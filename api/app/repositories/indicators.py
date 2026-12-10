@@ -383,6 +383,7 @@ def build_indicator(
     scoring_config: Optional[dict] = None,
     now: Optional[int] = None,
     review: Optional[dict] = None,
+    local_tags: Optional[list[str]] = None,
 ) -> Optional[dict]:
     """The consolidated record of one type and value, or None if it has no
     live attribute (all in deleted events).
@@ -425,6 +426,12 @@ def build_indicator(
         tag_names.update(_tag_names(attribute.get("tags")))
     # As tags too, so tag filters (sinks, exports) can leave them out.
     tag_names.update(validation_tag(issue) for issue in validation_issues)
+    # Analysts' tags on the value itself (see indicator_tags), never TLP.
+    local_tags = sorted(set(local_tags or []))
+    # Those no attribute or event gives it too: what sinks leave out of
+    # their payloads (a tag a source also reports is the source's to send).
+    local_only = [t for t in local_tags if t not in tag_names]
+    tag_names.update(local_tags)
     tags, tlp, galaxies = merge_tags(tag_names)
 
     sightings = sightings or {}
@@ -487,6 +494,10 @@ def build_indicator(
     }
     if review:
         doc["review"] = review
+    # Only when there are some: indicators without any keep their checksum.
+    if local_tags:
+        doc["local_tags"] = local_tags
+        doc["local_only_tags"] = local_only
     doc["checksum"] = hashlib.sha256(
         json.dumps(doc, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
@@ -547,9 +558,9 @@ def _refresh_batch(run: _Run, values: set) -> None:
         }
     )
     sightings = _sightings(client, values)
-    reviews = _reviews(
-        [indicator_uuid(type_, value) for type_, value in groups if type_]
-    )
+    ids = [indicator_uuid(type_, value) for type_, value in groups if type_]
+    reviews = _reviews(ids)
+    local_tags = _local_tags(ids)
     now = int(time.time())
 
     docs = {}
@@ -565,6 +576,7 @@ def _refresh_batch(run: _Run, values: set) -> None:
             run.scoring,
             now,
             reviews.get(indicator_uuid(type_, value)),
+            local_tags.get(indicator_uuid(type_, value)),
         )
         if doc is not None:
             docs[doc["uuid"]] = doc
@@ -605,6 +617,12 @@ def _reviews(ids: list[str]) -> dict[str, dict]:
     from app.repositories import indicator_reviews
 
     return indicator_reviews.reviews_for(ids)
+
+
+def _local_tags(ids: list[str]) -> dict[str, list[str]]:
+    from app.repositories import indicator_tags
+
+    return indicator_tags.tags_for(ids)
 
 
 # ── Maintenance ───────────────────────────────────────────────────────────

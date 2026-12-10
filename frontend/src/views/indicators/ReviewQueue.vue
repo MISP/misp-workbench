@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { storeToRefs } from "pinia";
 import {
   useIndicatorReviewsStore,
+  useIndicatorsStore,
   useAuthStore,
   useToastsStore,
 } from "@/stores";
@@ -13,6 +14,7 @@ import Pagination from "@/components/misc/Pagination.vue";
 import ScoreBadge from "@/components/indicators/ScoreBadge.vue";
 import IndicatorDetails from "@/components/indicators/IndicatorDetails.vue";
 import IndicatorEnrichment from "@/components/indicators/IndicatorEnrichment.vue";
+import TagsSelect from "@/components/tags/TagsSelect.vue";
 
 const reviewsStore = useIndicatorReviewsStore();
 const authStore = useAuthStore();
@@ -23,6 +25,13 @@ const { scopes } = storeToRefs(authStore);
 const canReview = computed(() =>
   authHelper.hasScope(scopes.value, "indicators:review"),
 );
+// Local tags, on the values themselves (indicators:tag).
+const canTag = computed(() =>
+  authHelper.hasScope(scopes.value, "indicators:tag"),
+);
+// Rows are selectable for whatever the user can do to them.
+const canSelect = computed(() => canReview.value || canTag.value);
+const indicatorsStore = useIndicatorsStore();
 
 const TABS = ["pending", "snoozed", "approved", "rejected"];
 const SNOOZES = [1, 7, 30];
@@ -48,7 +57,7 @@ const showHelp = ref(false);
 
 const rowId = (item) => item.uuid ?? item.indicator_uuid;
 const columns = computed(
-  () => (tab.value === "pending" ? 6 : 5) + (canReview.value ? 1 : 0),
+  () => (tab.value === "pending" ? 6 : 5) + (canSelect.value ? 1 : 0),
 );
 
 // The value as a quoted Explore query.
@@ -182,6 +191,48 @@ function startReject(ids = targets()) {
   rejecting.value = { ids, reason: "", warninglist: false };
 }
 
+// ── Local tags ────────────────────────────────────────────────────────────
+
+const tagging = ref(null);
+// TagsSelect takes tag objects and emits names, again on every new array
+// it is given: assigning only a change keeps that from looping.
+function setTaggingTags(names) {
+  if (tagging.value && names.join("\n") !== tagging.value.tags.join("\n"))
+    tagging.value.tags = names;
+}
+const taggingTags = computed(() =>
+  (tagging.value?.tags || []).map((name) => ({
+    id: null,
+    name,
+    colour: "#6c757d",
+  })),
+);
+
+function startTagging(ids = targets()) {
+  if (!canTag.value || !ids.length) return;
+  tagging.value = { ids, tags: [], saving: false };
+}
+
+async function confirmTagging(mode) {
+  const { ids, tags } = tagging.value;
+  if (!tags.length) return;
+  tagging.value.saving = true;
+  try {
+    const result = await indicatorsStore.changeTags(ids, { [mode]: tags });
+    toastsStore.push(
+      `${mode === "add" ? "Tagged" : "Untagged"} ${result.indicators} indicator${result.indicators === 1 ? "" : "s"}.`,
+      "success",
+    );
+    tagging.value = null;
+    selected.value = new Set();
+    expanded.value = null;
+    await refresh();
+  } catch (error) {
+    tagging.value.saving = false;
+    toastsStore.push(`${error}`, "danger");
+  }
+}
+
 function confirmReject() {
   const { ids, reason, warninglist } = rejecting.value;
   rejecting.value = null;
@@ -198,6 +249,7 @@ const SHORTCUTS = [
   ["enter / o", "show or hide its context"],
   ["a", "approve"],
   ["r", "reject…"],
+  ["t", "tag…"],
   ["s", "snooze for 7 days"],
   ["u", "reopen (decided tabs)"],
   ["1 – 4", "switch tab"],
@@ -216,8 +268,8 @@ function typing(event) {
 
 function onKey(event) {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  if (rejecting.value) {
-    if (event.key === "Escape") rejecting.value = null;
+  if (rejecting.value || tagging.value) {
+    if (event.key === "Escape") rejecting.value = tagging.value = null;
     return;
   }
   if (typing(event)) return;
@@ -240,6 +292,7 @@ function onKey(event) {
     r: () => tab.value !== "rejected" && startReject(),
     s: () => tab.value !== "snoozed" && snooze(7),
     u: () => tab.value !== "pending" && reopen(),
+    t: () => startTagging(),
     "?": () => (showHelp.value = !showHelp.value),
     Escape: () => {
       selected.value = new Set();
@@ -459,7 +512,7 @@ refresh();
         </form>
 
         <div
-          v-if="canReview"
+          v-if="canSelect"
           class="review-actions d-flex flex-wrap align-items-center gap-2 mb-2 p-2 rounded bg-body-tertiary"
         >
           <span class="small text-muted me-2">
@@ -470,7 +523,7 @@ refresh();
             }}
           </span>
           <button
-            v-if="tab !== 'approved'"
+            v-if="canReview && tab !== 'approved'"
             type="button"
             class="btn btn-sm btn-success"
             :disabled="status.deciding || !items.length"
@@ -480,7 +533,7 @@ refresh();
             Approve
           </button>
           <button
-            v-if="tab !== 'rejected'"
+            v-if="canReview && tab !== 'rejected'"
             type="button"
             class="btn btn-sm btn-outline-danger"
             :disabled="status.deciding || !items.length"
@@ -489,7 +542,10 @@ refresh();
           >
             Reject…
           </button>
-          <div v-if="tab !== 'snoozed'" class="btn-group btn-group-sm">
+          <div
+            v-if="canReview && tab !== 'snoozed'"
+            class="btn-group btn-group-sm"
+          >
             <button
               v-for="days in SNOOZES"
               :key="days"
@@ -505,7 +561,7 @@ refresh();
             </button>
           </div>
           <button
-            v-if="tab !== 'pending'"
+            v-if="canReview && tab !== 'pending'"
             type="button"
             class="btn btn-sm btn-outline-primary"
             :disabled="status.deciding || !items.length"
@@ -513,6 +569,16 @@ refresh();
             @click="reopen()"
           >
             Reopen
+          </button>
+          <button
+            v-if="canTag"
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            :disabled="!items.length"
+            title="Add or remove local tags, on the values themselves (t)"
+            @click="startTagging()"
+          >
+            Tag…
           </button>
           <span class="ms-auto small text-muted"> <kbd>?</kbd> shortcuts </span>
         </div>
@@ -530,7 +596,7 @@ refresh();
             <table class="table table-hover align-middle review-table">
               <thead>
                 <tr>
-                  <th v-if="canReview" style="width: 1%">
+                  <th v-if="canSelect" style="width: 1%">
                     <input
                       type="checkbox"
                       class="form-check-input"
@@ -572,7 +638,7 @@ refresh();
                       toggleExpanded(item);
                     "
                   >
-                    <td v-if="canReview" @click.stop>
+                    <td v-if="canSelect" @click.stop>
                       <input
                         type="checkbox"
                         class="form-check-input"
@@ -717,7 +783,10 @@ refresh();
                       style="max-width: 0"
                     >
                       <template v-if="tab === 'pending'">
-                        <IndicatorDetails :indicator="item" />
+                        <IndicatorDetails
+                          :indicator="item"
+                          @updated="Object.assign(item, $event)"
+                        />
                         <hr class="my-2" />
                         <IndicatorEnrichment :indicator="item" />
                       </template>
@@ -786,6 +855,72 @@ refresh();
         </template>
       </div>
     </div>
+
+    <template v-if="tagging">
+      <div
+        class="modal d-block"
+        tabindex="-1"
+        role="dialog"
+        aria-labelledby="tag-title"
+        @click.self="tagging = null"
+      >
+        <div class="modal-dialog">
+          <form class="modal-content" @submit.prevent="confirmTagging('add')">
+            <div class="modal-header">
+              <h5 id="tag-title" class="modal-title">
+                Tag {{ tagging.ids.length }} indicator{{
+                  tagging.ids.length === 1 ? "" : "s"
+                }}
+              </h5>
+              <button
+                type="button"
+                class="btn-close"
+                aria-label="Close"
+                @click="tagging = null"
+              ></button>
+            </div>
+            <div class="modal-body">
+              <TagsSelect
+                modelClass="indicator"
+                :persist="false"
+                :selectedTags="taggingTags"
+                @update:selectedTags="setTaggingTags"
+              />
+              <div class="form-text">
+                Local tags are on the values themselves: they survive rebuilds,
+                reach any source that reports a value later, and stay off its
+                attributes and events. TLP tags come from the sources.
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button
+                type="button"
+                class="btn btn-outline-secondary"
+                @click="tagging = null"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline-danger"
+                :disabled="!tagging.tags.length || tagging.saving"
+                @click="confirmTagging('remove')"
+              >
+                Remove
+              </button>
+              <button
+                type="submit"
+                class="btn btn-primary"
+                :disabled="!tagging.tags.length || tagging.saving"
+              >
+                Add
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="modal-backdrop show"></div>
+    </template>
 
     <template v-if="rejecting">
       <div

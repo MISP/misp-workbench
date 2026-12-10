@@ -318,7 +318,10 @@ load();
                   <!-- max-width: 0, so long tags are cut to the row, not
                        the row stretched to them. -->
                   <td colspan="9" class="bg-body-tertiary" style="max-width: 0">
-                    <IndicatorDetails :indicator="indicator" />
+                    <IndicatorDetails
+                      :indicator="indicator"
+                      @updated="Object.assign(indicator, $event)"
+                    />
                   </td>
                 </tr>
               </template>

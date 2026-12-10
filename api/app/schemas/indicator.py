@@ -75,6 +75,9 @@ class Indicator(BaseModel):
     organisation_count: int = 0
     # Merged attribute and event tags, keeping only the most restrictive TLP.
     tags: list[str] = []
+    # Of those, the ones analysts put on the value itself (see
+    # POST /indicators/{uuid}/tags): kept through rebuilds.
+    local_tags: list[str] = []
     tlp: Optional[str] = None
     galaxies: list[str] = []
     sightings: IndicatorSightings = IndicatorSightings()
@@ -235,3 +238,20 @@ class IndicatorGraph(BaseModel):
     omitted_events: int
     # More live attributes than are read for one value: counts are partial.
     truncated: bool = False
+
+
+class IndicatorTagsChange(BaseModel):
+    """Local tags to add to and remove from indicators."""
+
+    indicators: list[str] = Field(..., min_length=1, max_length=500)
+    add: list[str] = Field([], max_length=20)
+    remove: list[str] = Field([], max_length=20)
+
+
+class IndicatorTags(BaseModel):
+    tags: list[str] = Field(..., min_length=1, max_length=20)
+
+
+class IndicatorTagsChanged(BaseModel):
+    # Indicators whose local tags changed.
+    indicators: int
