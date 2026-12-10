@@ -117,6 +117,38 @@ class ExportCreate(ExportBase):
         return self
 
 
+class ExportPreview(ExportCreate):
+    """What an export would hold, before it is created or saved: checked by
+    the same rules, but with no name or schedule to give yet."""
+
+    name: str = ""
+    # A MISP export's distribution changes nothing in its first records.
+    distribution: Optional[int] = None
+
+    @model_validator(mode="after")
+    def _require_distribution_for_misp(self):
+        return self
+
+
+class ExportPreviewResult(BaseModel):
+    # Documents the query (and profile) select in ``unit``: the export's
+    # records before any value is merged (one line per value in the line
+    # formats).
+    matching: int = 0
+    unit: ExportIndexTarget = "attributes"
+    # The beginning of the output, in the chosen format.
+    sample: str = ""
+    # Records the sample was built from (the formats built in memory; a
+    # streamed format's lines are not one per record), and whether the
+    # output goes on.
+    sample_records: Optional[int] = None
+    truncated: bool = False
+    # The record cap of the non-streamed formats, when the query exceeds it.
+    capped_at: Optional[int] = None
+    # Why the export would fail (an invalid query, ...), instead of a sample.
+    error: Optional[str] = None
+
+
 class ExportUpdate(BaseModel):
     """A partial edit of an export: only the fields sent change. The result is
     checked by the same rules as a new export. The schedule has its own

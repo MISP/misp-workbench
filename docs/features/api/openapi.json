@@ -13124,6 +13124,55 @@
         }
       }
     },
+    "/exports/preview": {
+      "post": {
+        "tags": [
+          "Exports"
+        ],
+        "summary": "Preview Export",
+        "description": "What an export with these parameters would hold, without creating it:\nhow many records its query selects and the beginning of its output, in\nits format. Checked by the same rules as a new export (a 422 otherwise);\na query OpenSearch refuses comes back as ``error``.",
+        "operationId": "preview_export_exports_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportPreviewResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "exports:create"
+            ]
+          }
+        ]
+      }
+    },
     "/exports/{export_id}/run": {
       "post": {
         "tags": [
@@ -22748,6 +22797,168 @@
           "query"
         ],
         "title": "ExportCreate"
+      },
+      "ExportPreview": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "index_target": {
+            "type": "string",
+            "enum": [
+              "attributes",
+              "events",
+              "indicators"
+            ],
+            "title": "Index Target",
+            "default": "attributes"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "csv",
+              "stix",
+              "misp",
+              "ndjson",
+              "text",
+              "cdb",
+              "suricata",
+              "zeek",
+              "rpz"
+            ],
+            "title": "Format",
+            "default": "json"
+          },
+          "distribution": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distribution"
+          },
+          "incremental": {
+            "type": "boolean",
+            "title": "Incremental",
+            "default": false
+          },
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "format_options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FormatOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleTaskSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule_enabled": {
+            "type": "boolean",
+            "title": "Schedule Enabled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "ExportPreview",
+        "description": "What an export would hold, before it is created or saved: checked by\nthe same rules, but with no name or schedule to give yet."
+      },
+      "ExportPreviewResult": {
+        "properties": {
+          "matching": {
+            "type": "integer",
+            "title": "Matching",
+            "default": 0
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "attributes",
+              "events",
+              "indicators"
+            ],
+            "title": "Unit",
+            "default": "attributes"
+          },
+          "sample": {
+            "type": "string",
+            "title": "Sample",
+            "default": ""
+          },
+          "sample_records": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Records"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "capped_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capped At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "title": "ExportPreviewResult"
       },
       "ExportScheduleUpdate": {
         "properties": {

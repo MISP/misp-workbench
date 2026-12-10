@@ -907,3 +907,215 @@ def find_token(db: Session, value: str):
         .filter(export_models.ExportToken.token_hash == hash_token(value))
         .first()
     )
+
+
+# ── Preview ───────────────────────────────────────────────────────────────
+#
+# What an export would hold, before it is created or saved: how many records
+# its query selects and the beginning of its output, written by the same code
+# a run uses. Nothing is stored, and a gated profile's held changes are not
+# released (a run releases them first, so its file may differ by those).
+
+PREVIEW_RECORDS = 20
+PREVIEW_BYTES = 16 * 1024
+
+
+def _search_error(error: Exception) -> str:
+    """The reason OpenSearch gives for refusing a query, for the form."""
+    info = getattr(error, "info", None)
+    if isinstance(info, dict):
+        detail = info.get("error") or {}
+        causes = detail.get("root_cause") or [] if isinstance(detail, dict) else []
+        for cause in causes:
+            if cause.get("reason"):
+                return cause["reason"]
+        failed = detail.get("failed_shards") if isinstance(detail, dict) else None
+        for shard in failed or []:
+            reason = shard.get("reason") or {}
+            reason = reason.get("caused_by") or reason
+            if isinstance(reason, dict) and reason.get("reason"):
+                return reason["reason"]
+    return str(getattr(error, "error", None) or error)
+
+
+def _clip(text: str, records: int, header_lines: int = 0) -> tuple[str, bool]:
+    """The first ``records`` lines after a header, within PREVIEW_BYTES."""
+    lines = text.splitlines(keepends=True)
+    keep = lines[: header_lines + records]
+    clipped = "".join(keep)
+    truncated = len(keep) < len(lines)
+    if len(clipped) > PREVIEW_BYTES:
+        clipped = clipped[:PREVIEW_BYTES].rsplit("\n", 1)[0] + "\n"
+        truncated = True
+    return clipped, truncated
+
+
+def _preview_streamed(db: Session, preview, client, user_id=None) -> dict:
+    from app.repositories import detection_profiles, stream_exports
+    from app.services.exports import detection_formats
+
+    if preview.profile_id is not None:
+        profile = detection_profiles.load(preview.profile_id)
+        index = (
+            stream_exports.INDICATORS_INDEX
+            if profile["granularity"] == "indicators"
+            else stream_exports.ATTRIBUTES_INDEX
+        )
+        export = stream_exports.prepare_attribute_export(
+            preview.query or "*",
+            preview.format,
+            index=index,
+            profile=profile,
+            # Not released for a preview: what the profile last released.
+            gate_checked=True,
+        )
+        unit = "indicators"
+    else:
+        index = INDEX_MAP.get(preview.index_target, "misp-attributes")
+        enforce = preview.index_target in ("attributes", "indicators") and bool(
+            RuntimeSettings(db).get_value(
+                "warninglists.enforce_on_outputs", default=True
+            )
+        )
+        export = stream_exports.PreparedExport(
+            index=index,
+            format=preview.format,
+            query=_feed_query(preview.query, enforce_warninglist=enforce),
+            export_timestamp=int(time.time()),
+            etag="",
+            last_modified=None,
+            client=client,
+        )
+        unit = preview.index_target
+    export.options = (
+        preview.format_options.model_dump() if preview.format_options else None
+    )
+    matching = client.count(index=export.index, body={"query": export.query})["count"]
+
+    writer = detection_formats.writer(preview.format)
+    header_lines = writer.header_lines if writer is not None else 0
+    wanted = header_lines + PREVIEW_RECORDS
+    chunks: list[str] = []
+    lines = size = 0
+    more = False
+    # A preview reads a snapshot like a streamed download does, so it takes
+    # one of the user's concurrent-export slots and gives way, rather than
+    # waiting, when they are all taken or OpenSearch won't open a snapshot.
+    limit = RuntimeSettings(db).get_value("exports.max_concurrent_per_user", 3)
+    try:
+        slot = stream_exports.acquire_slot(user_id, limit)
+    except stream_exports.TooManyExports:
+        return {
+            "matching": matching,
+            "unit": unit,
+            "error": f"You already have {limit} exports running; "
+            "the preview resumes once one finishes",
+        }
+    try:
+        pit_id = stream_exports.open_snapshot(export.client, export.index)
+    except stream_exports.SnapshotUnavailable:
+        if slot is not None:
+            slot.release()
+        return {
+            "matching": matching,
+            "unit": unit,
+            "error": "Too many exports in progress; the preview is unavailable "
+            "for now",
+        }
+    # Owns the snapshot and the slot from here, and lets both go when closed.
+    output = stream_exports.stream(export, pit_id, slot)
+    try:
+        for chunk in output:
+            chunks.append(chunk)
+            lines += chunk.count("\n")
+            size += len(chunk)
+            if lines > wanted or size > PREVIEW_BYTES:
+                # Clipped below, which says the output goes on.
+                break
+            if lines == wanted:
+                # Exactly enough: whether anything follows takes a look.
+                more = any(next_chunk for next_chunk in output)
+                break
+    finally:
+        # Closes the snapshot the stream reads from.
+        output.close()
+    sample, truncated = _clip("".join(chunks), PREVIEW_RECORDS, header_lines)
+    return {
+        "matching": matching,
+        "unit": unit,
+        "sample": sample,
+        "truncated": truncated or more,
+    }
+
+
+def _preview_records(db: Session, preview, client) -> dict:
+    """The formats a run builds in memory (json, csv, misp, stix), from the
+    first records: the run's query, without soft-deleted documents."""
+    index = INDEX_MAP.get(preview.index_target, "misp-attributes")
+    query = {
+        "bool": {
+            "must": [{"query_string": {"query": preview.query}}],
+            "must_not": [{"term": {"deleted": True}}],
+        }
+    }
+    matching = client.count(index=index, body={"query": query})["count"]
+    response = client.search(
+        index=index, body={"query": query, "size": PREVIEW_RECORDS}
+    )
+    hits = [h["_source"] for h in response["hits"]["hits"] if h.get("_source")]
+    if preview.format == "misp":
+        content, *_ = _to_misp_json(
+            db,
+            hits,
+            preview.index_target,
+            preview.name or "Export preview",
+            preview.distribution if preview.distribution is not None else 0,
+        )
+    else:
+        content, *_ = converters.convert(preview.format, hits, preview.index_target)
+    text = content.decode("utf-8") if isinstance(content, bytes) else content
+    if preview.format in ("json", "misp", "stix"):
+        # Indented to be read: the file itself may be compact.
+        try:
+            text = json.dumps(json.loads(text), indent=2, default=str) + "\n"
+        except ValueError:
+            # Not JSON after all: shown as the converter wrote it.
+            logger.debug("preview of a %s export is not JSON", preview.format)
+    sample, clipped = _clip(text, 10_000)
+    return {
+        "matching": matching,
+        "unit": preview.index_target,
+        "sample": sample,
+        "sample_records": len(hits),
+        "truncated": clipped or matching > len(hits),
+        "capped_at": MAX_EXPORT_RECORDS if matching > MAX_EXPORT_RECORDS else None,
+    }
+
+
+def preview_export(
+    db: Session, preview: export_schemas.ExportPreview, user_id=None
+) -> dict:
+    """What an export with these parameters would hold, without creating it.
+
+    An invalid query, a missing profile or a failing conversion comes back
+    as ``error``, for the form to show where it is filled in.
+    """
+    from opensearchpy.exceptions import RequestError, TransportError
+
+    from app.repositories import detection_profiles, stream_exports
+
+    client = get_opensearch_client()
+    unit = "indicators" if preview.profile_id is not None else preview.index_target
+    try:
+        if preview.format in export_schemas.STREAMED_FORMATS:
+            return _preview_streamed(db, preview, client, user_id)
+        return _preview_records(db, preview, client)
+    except (RequestError, TransportError) as e:
+        status_code = getattr(e, "status_code", None)
+        if isinstance(status_code, int) and status_code >= 500:
+            raise
+        return {"unit": unit, "error": _search_error(e)}
+    except detection_profiles.ProfileNotFound:
+        return {"unit": unit, "error": "Detection profile not found"}
+    except stream_exports.ExportError as e:
+        return {"unit": unit, "error": str(e)}
