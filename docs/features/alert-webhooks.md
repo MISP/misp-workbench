@@ -92,6 +92,24 @@ Reported sightings go through the same bulk path as `POST /sightings`. They
 are attributed to the webhook's organisation, with the mapped source and with
 `metadata.sensor_type` set to the preset.
 
+## Acting on alerts with reactor scripts
+
+A [reactor script](tech-lab/reactor.md) with the trigger
+`alert_webhook · received` runs once for each alert record a webhook accepts.
+It gets the record as the sender posted it (rule name, severity, host, and
+every other field), what the mapping read, the values split into known and
+unknown, the attributes holding the known ones, and the sightings it made. The
+script can then tag the events an alert hit, raise their threat level, forward
+the alert to a [sink](sinks.md), or log the unknown values for triage. The
+script hears of an alert even when **Only values an attribute holds** kept all
+its values from becoming sightings.
+
+Scripts run after the sender has had its answer, so they never slow down or
+fail its request. At most 60 alerts a minute from one webhook reach scripts. A
+script only hears of webhooks its owner can read. See
+[Alert webhook triggers](tech-lab/reactor.md#alert-webhook-triggers) for the
+filters and the payload.
+
 ## Tokens and privacy
 
 - Only the token's SHA-256 hash is stored. **New URL** replaces the token, and

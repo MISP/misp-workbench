@@ -285,6 +285,8 @@ def dispatch_triggered_scripts(
         for s in candidates
         if reactor_triggers.matches_filters(s.triggers or [], resource_type, action, payload)
     ]
+    if resource_type == "alert_webhook":
+        matching = _may_receive(db, matching, payload)
     if not matching:
         return []
 
@@ -309,6 +311,31 @@ def dispatch_triggered_scripts(
         db.commit()
         run_ids.append(run.id)
     return run_ids
+
+
+def _may_receive(db: Session, scripts: list, payload: dict) -> list:
+    """The scripts whose owner may read the webhook an alert came to, now:
+    a script can't hear of another organisation's alerts, nor keep hearing
+    once its owner has lost the scope."""
+    from app.models import alert_receiver as alert_receiver_models
+    from app.models import user as user_models
+    from app.repositories import alert_receivers as receivers_repository
+
+    receiver_id = (payload.get("receiver") or {}).get("id")
+    receiver = (
+        db.get(alert_receiver_models.AlertReceiver, receiver_id)
+        if receiver_id is not None
+        else None
+    )
+    if receiver is None:
+        return []
+    return [
+        script
+        for script in scripts
+        if receivers_repository.may_receive(
+            db.get(user_models.User, script.user_id), receiver
+        )
+    ]
 
 
 # ──────────────────────────────────────────────────────────────────────────

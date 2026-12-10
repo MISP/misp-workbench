@@ -1,13 +1,13 @@
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ReactorResourceType = Literal[
-    "event", "attribute", "object", "correlation", "sighting"
+    "event", "attribute", "object", "correlation", "sighting", "alert_webhook"
 ]
 ReactorAction = Literal[
-    "created", "updated", "deleted", "published", "unpublished"
+    "created", "updated", "deleted", "published", "unpublished", "received"
 ]
 ReactorScriptStatus = Literal["active", "paused"]
 ReactorRunStatus = Literal[
@@ -19,6 +19,13 @@ class ReactorTrigger(BaseModel):
     resource_type: ReactorResourceType
     action: ReactorAction
     filters: Optional[dict[str, Any]] = None
+
+    @model_validator(mode="after")
+    def _alerts_are_received(self):
+        # An alert is only ever received, and nothing else is.
+        if (self.resource_type == "alert_webhook") != (self.action == "received"):
+            raise ValueError("alert_webhook triggers take the received action alone")
+        return self
 
 
 class ReactorScriptBase(BaseModel):

@@ -5,7 +5,15 @@ by SIEMs and SOARs at /webhooks/alerts/{token} (see
 import logging
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Security, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Security,
+    status,
+)
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -250,7 +258,12 @@ def last_payload(
         429: {"description": "Past the receiver's rate limit"},
     },
 )
-async def receive_alert(token: str, request: Request, db: Session = Depends(get_db)):
+async def receive_alert(
+    token: str,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     """Report the values an alert hit as sightings, read from the body with
     the receiver's mapping. The token in the URL is the only credential:
     senders' webhooks seldom send an Authorization header. All or nothing:
@@ -286,10 +299,13 @@ async def receive_alert(token: str, request: Request, db: Session = Depends(get_
             )
 
     # Mapping and indexing block: off the event loop.
-    return await run_in_threadpool(_report, db, receiver, body, ip)
+    result, alerts = await run_in_threadpool(_report, db, receiver, body, ip)
+    # Reactor scripts hear of them once the sender has its answer.
+    background.add_task(receivers_repository.notify_reactor, receiver.id, alerts)
+    return result
 
 
-def _report(db: Session, receiver, body: bytes, ip) -> dict:
+def _report(db: Session, receiver, body: bytes, ip) -> tuple[dict, list[dict]]:
     receivers_repository.received(db, receiver, body, ip)
     try:
         payload = receivers_repository.parse_body(body)
@@ -298,7 +314,7 @@ def _report(db: Session, receiver, body: bytes, ip) -> dict:
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error))
     try:
-        result = receivers_repository.receive(db, receiver, payload)
+        result, alerts = receivers_repository.receive(db, receiver, payload, ip)
     except receivers_repository.MappingError as error:
         receivers_repository.failed(db, receiver, str(error))
         db.commit()
@@ -308,4 +324,4 @@ def _report(db: Session, receiver, body: bytes, ip) -> dict:
         db.commit()
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, str(error))
     db.commit()
-    return result
+    return result, alerts

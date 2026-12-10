@@ -45,6 +45,10 @@ export const useReactorStore = defineStore({
     async getSource(id) {
       return fetchWrapper.get(`${baseUrl}/scripts/${id}/source`);
     },
+    // An alert_webhook payload per webhook preset, for Load sample.
+    async alertWebhookSamples() {
+      return fetchWrapper.get(`${baseUrl}/samples/alert_webhook`);
+    },
     async create(payload) {
       this.status.creating = true;
       return await fetchWrapper
