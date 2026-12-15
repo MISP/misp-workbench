@@ -173,6 +173,163 @@ def get_event_from_opensearch(
     return event_schemas.Event.model_validate(source)
 
 
+# The most events an attribute match brings into an event search. A broad
+# query ("type:ip-dst") can match millions of attributes; the events behind
+# the first ones (by number of matching attributes) are enough to look at,
+# and the response says when the list was cut.
+ATTRIBUTE_MATCH_EVENT_CAP = 10_000
+
+# How many matching values an event result shows as the reason it matched.
+ATTRIBUTE_MATCH_SAMPLE_VALUES = 3
+
+
+def _match_everything(query: Optional[str]) -> bool:
+    return not query or query.strip() in ("", "*")
+
+
+def _events_matching_attributes(
+    client, query: str, include_deleted: bool
+) -> tuple[dict, bool]:
+    """
+    The events holding an attribute that matches the query, as
+    {event_uuid: number of matching attributes}, and whether the cap cut the
+    list. The attributes are searched as the attributes tab searches them.
+    """
+    bool_query = {
+        "must": {"query_string": {"query": query, "default_field": "value"}},
+    }
+    if not include_deleted:
+        bool_query["filter"] = {"term": {"deleted": False}}
+
+    response = client.search(
+        index="misp-attributes",
+        body={
+            "size": 0,
+            "query": {"bool": bool_query},
+            "aggs": {
+                "events": {
+                    "terms": {
+                        "field": "event_uuid",
+                        "size": ATTRIBUTE_MATCH_EVENT_CAP,
+                        "order": {"_count": "desc"},
+                    }
+                }
+            },
+        },
+    )
+    agg = response["aggregations"]["events"]
+    counts = {bucket["key"]: bucket["doc_count"] for bucket in agg["buckets"]}
+    return counts, agg.get("sum_other_doc_count", 0) > 0
+
+
+def _events_query(
+    client,
+    query: Optional[str],
+    include_deleted: bool,
+    match_attributes: bool,
+) -> tuple[dict, Optional[dict], dict]:
+    """
+    The events query: events whose own fields match, or, with
+    match_attributes, events that hold a matching attribute. Returns it, the
+    attribute match counts per event (None when attributes weren't searched)
+    and what the response says about the attribute match.
+
+    Events with more matching attributes score higher, in coarse steps: one
+    clause per power of two keeps the query small however many events there
+    are.
+    """
+    query = query or "*"
+    event_fields = {
+        "query_string": {
+            "query": query,
+            "default_field": "info",
+            "_name": "event_fields",
+        }
+    }
+    info = {
+        "enabled": False,
+        "events": 0,
+        "capped": False,
+        "cap": ATTRIBUTE_MATCH_EVENT_CAP,
+    }
+
+    counts = None
+    if match_attributes and not _match_everything(query):
+        counts, capped = _events_matching_attributes(client, query, include_deleted)
+        info.update(enabled=True, events=len(counts), capped=capped)
+
+    if counts:
+        steps: dict[int, list] = {}
+        for event_uuid, count in counts.items():
+            steps.setdefault(int(math.log2(count)), []).append(event_uuid)
+        bool_query = {
+            "should": [event_fields]
+            + [
+                {
+                    "constant_score": {
+                        "filter": {"terms": {"uuid.keyword": uuids}},
+                        "boost": 1 + step,
+                        "_name": "attributes",
+                    }
+                }
+                for step, uuids in sorted(steps.items())
+            ],
+            "minimum_should_match": 1,
+        }
+    else:
+        bool_query = {"must": event_fields}
+
+    if not include_deleted:
+        bool_query["filter"] = {"term": {"deleted": False}}
+    return {"bool": bool_query}, counts, info
+
+
+def _sample_matching_values(
+    client, query: str, include_deleted: bool, event_uuids: list
+) -> dict:
+    """A few of the matching attributes of each event on the page."""
+    if not event_uuids:
+        return {}
+    filters = [{"terms": {"event_uuid": event_uuids}}]
+    if not include_deleted:
+        filters.append({"term": {"deleted": False}})
+    response = client.search(
+        index="misp-attributes",
+        body={
+            "size": 0,
+            "query": {
+                "bool": {
+                    "must": {
+                        "query_string": {"query": query, "default_field": "value"}
+                    },
+                    "filter": filters,
+                }
+            },
+            "aggs": {
+                "events": {
+                    "terms": {"field": "event_uuid", "size": len(event_uuids)},
+                    "aggs": {
+                        "sample": {
+                            "top_hits": {
+                                "size": ATTRIBUTE_MATCH_SAMPLE_VALUES,
+                                "_source": ["value", "type"],
+                                "sort": [{"@timestamp": {"order": "desc"}}],
+                            }
+                        }
+                    },
+                }
+            },
+        },
+    )
+    return {
+        bucket["key"]: [
+            {"value": hit["_source"].get("value"), "type": hit["_source"].get("type")}
+            for hit in bucket["sample"]["hits"]["hits"]
+        ]
+        for bucket in response["aggregations"]["events"]["buckets"]
+    }
+
+
 def search_events(
     query: str = None,
     page: int = 0,
@@ -180,27 +337,46 @@ def search_events(
     size: int = 10,
     sort_by: str = "@timestamp",
     sort_order: str = "desc",
-    searchAttributes: bool = False,
     include_deleted: bool = False,
+    match_attributes: bool = True,
 ):
+    """
+    Search events. With match_attributes (the default) an event also matches
+    when it holds an attribute that matches the query, so searching a value
+    finds the events it is in; each result then says why it matched.
+    """
     OpenSearchClient = get_opensearch_client()
 
-    index = "misp-attributes" if searchAttributes else "misp-events"
-    bool_query = {
-        "must": {"query_string": {"query": query, "default_field": "info"}},
-    }
-    if not include_deleted:
-        bool_query["filter"] = {"term": {"deleted": False}}
-
+    events_query, counts, attribute_match = _events_query(
+        OpenSearchClient, query, include_deleted, match_attributes
+    )
     search_body = {
-        "query": {"bool": bool_query},
+        "query": events_query,
         "from": from_value,
         "size": size,
         "sort": [{sort_by: {"order": sort_order}}],
         # The exact total, not "10000+": Explore shows it.
         "track_total_hits": True,
     }
-    response = OpenSearchClient.search(index=index, body=search_body)
+    response = OpenSearchClient.search(index="misp-events", body=search_body)
+    hits = response["hits"]["hits"]
+
+    if counts is not None:
+        page_uuids = [
+            hit["_source"]["uuid"]
+            for hit in hits
+            if hit["_source"].get("uuid") in counts
+        ]
+        samples = _sample_matching_values(
+            OpenSearchClient, query, include_deleted, page_uuids
+        )
+        for hit in hits:
+            event_uuid = hit["_source"].get("uuid")
+            hit["match"] = {
+                "event_fields": "event_fields" in hit.get("matched_queries", []),
+                "attribute_count": counts.get(event_uuid, 0),
+                "attribute_values": samples.get(event_uuid, []),
+            }
 
     return {
         "page": page,
@@ -209,22 +385,26 @@ def search_events(
         "took": response["took"],
         "timed_out": response["timed_out"],
         "max_score": response["hits"]["max_score"],
-        "results": response["hits"]["hits"],
+        "attribute_match": attribute_match,
+        "results": hits,
     }
 
 
-def search_events_histogram(query: str = None, interval: str = "1d", include_deleted: bool = False):
+def search_events_histogram(
+    query: str = None,
+    interval: str = "1d",
+    include_deleted: bool = False,
+    match_attributes: bool = True,
+):
+    """Events over time, matched as search_events matches them."""
     OpenSearchClient = get_opensearch_client()
 
-    bool_query = {
-        "must": {"query_string": {"query": query or "*", "default_field": "info"}},
-    }
-    if not include_deleted:
-        bool_query["filter"] = {"term": {"deleted": False}}
-
+    events_query, _, _ = _events_query(
+        OpenSearchClient, query, include_deleted, match_attributes
+    )
     search_body = {
         "size": 0,
-        "query": {"bool": bool_query},
+        "query": events_query,
         "aggs": {
             "events_over_time": {
                 "date_histogram": {

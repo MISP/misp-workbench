@@ -75,6 +75,17 @@ const correlationsSortOrder = useLocalStorageRef(
   "desc",
 );
 const includeDeleted = useLocalStorageRef("explore_include_deleted", false);
+// Events also match by the attributes they hold: searching a value lists the
+// events it is in. Off, events match by their own fields only.
+const eventsMatchAttributes = useLocalStorageRef(
+  "explore_events_match_attributes",
+  true,
+);
+// Only a search term is worth looking for in attributes: with none, the time
+// range alone selects the events, as it always has.
+function matchAttributes() {
+  return Boolean(eventsMatchAttributes.value && searchQuery.value);
+}
 const indicatorsSortBy = useLocalStorageRef(
   "explore_indicators_sort_by",
   "score",
@@ -221,7 +232,10 @@ async function searchTimeline(query) {
     include_deleted: includeDeleted.value,
   };
   const [eventsHist, attributesHist, correlationsHist] = await Promise.all([
-    eventsStore.histogram(histogramParams),
+    eventsStore.histogram({
+      ...histogramParams,
+      match_attributes: matchAttributes(),
+    }),
     attributesStore.histogram(histogramParams),
     correlationsStore.histogram({ query, interval: "1d" }),
   ]);
@@ -240,6 +254,7 @@ function searchEvents(page = 1) {
     sort_by: eventsSortBy.value,
     sort_order: eventsSortOrder.value,
     include_deleted: includeDeleted.value,
+    match_attributes: matchAttributes(),
   });
 }
 
@@ -312,10 +327,10 @@ const searchSettled = computed(
 /**
  * After a search, land on the first tab that actually has results.
  *
- * Searching a bare indicator value is the common case and it matches
- * attributes, not events -- an event does not carry the value in its own
- * fields. Leaving the user on "Events 0" next to "Attributes 3" makes the
- * platform look like it found nothing.
+ * Events now match by the attributes they hold, but with that turned off
+ * (or for a query only attributes or correlations answer) leaving the user on
+ * "Events 0" next to "Attributes 3" makes the platform look like it found
+ * nothing.
  *
  * Waits for all three searches to settle rather than reacting to whichever
  * returns first: they are dispatched together, so an early responder would
@@ -567,6 +582,22 @@ body {
           Include deleted
         </label>
       </div>
+      <div class="form-check form-switch">
+        <input
+          class="form-check-input"
+          type="checkbox"
+          id="eventsMatchAttributesToggle"
+          v-model="eventsMatchAttributes"
+          @change="search"
+        />
+        <label
+          class="form-check-label small text-muted"
+          for="eventsMatchAttributesToggle"
+          title="List the events that hold a matching attribute, not only those whose own fields match"
+        >
+          Events by attributes
+        </label>
+      </div>
     </div>
 
     <div
@@ -694,6 +725,18 @@ body {
               <template #header-extra>
                 <EventsPropertiesModal />
               </template>
+              <div
+                v-if="event_docs?.attribute_match?.capped"
+                class="alert alert-warning small py-2 mb-2"
+                role="status"
+              >
+                The query matches attributes in more than
+                {{ event_docs.attribute_match.cap.toLocaleString() }} events:
+                only the
+                {{ event_docs.attribute_match.cap.toLocaleString() }} with the
+                most matching attributes are included. Narrow the search to see
+                the rest.
+              </div>
               <EventResultCard
                 v-for="result in event_docs.results"
                 :key="result._source.uuid"
