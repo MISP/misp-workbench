@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.auth.security import get_current_active_user
 from app.db.session import get_db
 from app.repositories import events as events_repository
+from app.repositories import flowintel as flowintel_repository
 from app.repositories import sinks as sinks_repository
 from app.schemas import sink as sink_schemas
 from app.schemas import user as user_schemas
@@ -121,3 +122,16 @@ def deliver_event(
         (db_sink.id, str(event_uuid)), queue=sinks_repository.SINKS_QUEUE
     )
     return sink_schemas.SinkDeliveryQueued(task_id=result.id)
+
+
+@router.get(
+    "/events/{event_uuid}/flowintel-cases",
+    response_model=list[sink_schemas.FlowintelCaseLink],
+)
+def get_event_flowintel_cases(
+    event_uuid: UUID,
+    db: Session = Depends(get_db),
+    user: user_schemas.User = Security(get_current_active_user, scopes=["sinks:read"]),
+):
+    """The Flowintel cases the event went into, one per Flowintel sink."""
+    return flowintel_repository.links_for_event(db, str(event_uuid))

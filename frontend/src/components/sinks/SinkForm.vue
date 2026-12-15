@@ -22,9 +22,10 @@ const TYPES = [
   { value: "sentinel", label: "Microsoft Sentinel (threat intelligence)" },
   { value: "defender", label: "Microsoft Defender for Endpoint (indicators)" },
   { value: "elastic", label: "Elastic Security (threat indicators)" },
+  { value: "flowintel", label: "Flowintel (cases)" },
 ];
 // Platforms taking indicators through their own APIs.
-const VENDOR_TYPES = ["sentinel", "defender", "elastic"];
+const VENDOR_TYPES = ["sentinel", "defender", "elastic", "flowintel"];
 
 const ENTRA_APP = {
   tenant_id: "",
@@ -83,6 +84,18 @@ const DEFAULT_CONFIG = {
     verify_tls: true,
     ca_cert: "",
   },
+  flowintel: {
+    url: "",
+    api_key: "",
+    tasks: "",
+    template_id: "",
+    private: false,
+    workbench_url: window.location.origin,
+    feedback: true,
+    confirm_flagged: false,
+    verify_tls: true,
+    ca_cert: "",
+  },
 };
 
 const isEdit = computed(() => props.sink !== null);
@@ -106,6 +119,8 @@ const configs = reactive(
 configs.defender.rbac_group_names = []
   .concat(configs.defender.rbac_group_names || [])
   .join(", ");
+configs.flowintel.tasks = [].concat(configs.flowintel.tasks || []).join(", ");
+const isFlowintel = computed(() => form.type === "flowintel");
 const isVendor = computed(() => VENDOR_TYPES.includes(form.type));
 const showAdvanced = ref(false);
 const config = computed(() => configs[form.type]);
@@ -162,6 +177,9 @@ function cleanConfig() {
   if (form.type === "defender") {
     cleaned.rbac_group_names = splitList(config.value.rbac_group_names || "");
   }
+  if (form.type === "flowintel") {
+    cleaned.tasks = splitList(config.value.tasks || "");
+  }
   return cleaned;
 }
 
@@ -174,10 +192,12 @@ async function submit() {
     filters: {
       to_ids_only: filters.to_ids_only,
       exclude_warninglisted: filters.exclude_warninglisted,
-      indicator_mode: filters.indicator_mode,
+      // Flowintel cases are made of events' attributes.
+      indicator_mode: !isFlowintel.value && filters.indicator_mode,
       min_score: filters.min_score || 0,
       profile_id: filters.profile_id,
-      sync_membership: !!filters.profile_id && filters.sync_membership,
+      sync_membership:
+        !isFlowintel.value && !!filters.profile_id && filters.sync_membership,
       types: splitList(filters.types),
       tags: filters.tags,
       exclude_tags: filters.exclude_tags,
@@ -249,7 +269,8 @@ async function submit() {
         v-if="
           form.type === 'splunk_hec' ||
           form.type === 'webhook' ||
-          form.type === 'elastic'
+          form.type === 'elastic' ||
+          form.type === 'flowintel'
         "
       >
         <div class="mb-3">
@@ -263,7 +284,9 @@ async function submit() {
                 ? 'https://splunk.example.com:8088/services/collector/event'
                 : form.type === 'elastic'
                   ? 'https://elastic.example.com:9200'
-                  : 'https://hooks.example.com/misp'
+                  : form.type === 'flowintel'
+                    ? 'https://flowintel.example.com'
+                    : 'https://hooks.example.com/misp'
             "
           />
         </div>
@@ -525,6 +548,111 @@ async function submit() {
         </div>
       </div>
 
+      <div v-if="isFlowintel" class="row g-3 mb-3">
+        <div class="col-12">
+          <label class="form-label" for="sink-fi-key">API key</label>
+          <input
+            id="sink-fi-key"
+            type="password"
+            class="form-control font-monospace"
+            v-model="config.api_key"
+            autocomplete="off"
+          />
+          <div class="form-text">
+            A Flowintel user's API key. Its role needs the
+            <em>MISP editor</em> permission, to add attributes and objects to
+            cases.
+            <span v-if="isEdit"
+              >Leave as is to keep the current key, unless you change the
+              URL.</span
+            >
+          </div>
+        </div>
+        <div class="col-md-8">
+          <label class="form-label" for="sink-fi-tasks">Tasks</label>
+          <input
+            id="sink-fi-tasks"
+            class="form-control"
+            v-model="config.tasks"
+            placeholder="e.g. Triage, Block, Hunt"
+          />
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" for="sink-fi-template">Case template</label>
+          <input
+            id="sink-fi-template"
+            type="number"
+            min="1"
+            class="form-control"
+            v-model.number="config.template_id"
+            placeholder="none"
+          />
+        </div>
+        <div class="col-12 form-text mt-1">
+          One case per event: its title is the event's info, its description
+          links back here, its tags are the event's taxonomy tags and galaxy
+          clusters (those Flowintel knows). Attributes go in as MISP attributes,
+          objects as MISP objects. Publishing the event again adds what is new
+          to the same case. New cases get the tasks above, after those of the
+          template (by id), if any.
+        </div>
+        <div class="col-12">
+          <label class="form-label" for="sink-fi-link"
+            >misp-workbench URL</label
+          >
+          <input
+            id="sink-fi-link"
+            class="form-control font-monospace"
+            v-model="config.workbench_url"
+          />
+          <div class="form-text">
+            For the link from each case back to its event.
+          </div>
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input
+              id="sink-fi-private"
+              class="form-check-input"
+              type="checkbox"
+              v-model="config.private"
+            />
+            <label class="form-check-label" for="sink-fi-private"
+              >Private cases</label
+            >
+          </div>
+          <div class="form-check form-switch">
+            <input
+              id="sink-fi-feedback"
+              class="form-check-input"
+              type="checkbox"
+              v-model="config.feedback"
+            />
+            <label class="form-check-label" for="sink-fi-feedback"
+              >Report verdicts of completed cases as sightings</label
+            >
+          </div>
+          <div v-if="config.feedback" class="form-text">
+            Every few minutes, cases completed since are read. An attribute
+            whose comment says <code>verdict:benign</code>, or whose IDS flag
+            was cleared, becomes a false-positive sighting; one marked
+            <code>verdict:malicious</code> a positive sighting.
+          </div>
+          <div v-if="config.feedback" class="form-check form-switch mt-2">
+            <input
+              id="sink-fi-confirm"
+              class="form-check-input"
+              type="checkbox"
+              v-model="config.confirm_flagged"
+            />
+            <label class="form-check-label" for="sink-fi-confirm"
+              >Attributes still flagged for IDS on completion were
+              confirmed</label
+            >
+          </div>
+        </div>
+      </div>
+
       <template v-if="form.type === 'sentinel' || form.type === 'defender'">
         <button
           type="button"
@@ -683,7 +811,10 @@ async function submit() {
           sends either attributes or consolidated indicators.
         </div>
       </div>
-      <div v-if="filters.profile_id" class="form-check form-switch mb-3">
+      <div
+        v-if="filters.profile_id && !isFlowintel"
+        class="form-check form-switch mb-3"
+      >
         <input
           id="sink-sync-membership"
           class="form-check-input"
@@ -712,7 +843,7 @@ async function submit() {
             >Only attributes flagged for IDS</label
           >
         </div>
-        <div class="form-check form-switch mb-3">
+        <div v-if="!isFlowintel" class="form-check form-switch mb-3">
           <input
             id="sink-indicator-mode"
             class="form-check-input"

@@ -40,9 +40,10 @@ const TYPE_LABELS = {
   sentinel: "Microsoft Sentinel",
   defender: "Microsoft Defender",
   elastic: "Elastic Security",
+  flowintel: "Flowintel",
 };
 // Vendor API sinks, new and not yet run against every live tenant.
-const BETA_TYPES = ["sentinel", "defender", "elastic"];
+const BETA_TYPES = ["sentinel", "defender", "elastic", "flowintel"];
 
 const testingId = ref(null);
 const togglingId = ref(null);

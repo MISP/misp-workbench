@@ -15943,6 +15943,61 @@
         }
       }
     },
+    "/events/{event_uuid}/flowintel-cases": {
+      "get": {
+        "tags": [
+          "Sinks"
+        ],
+        "summary": "Get Event Flowintel Cases",
+        "description": "The Flowintel cases the event went into, one per Flowintel sink.",
+        "operationId": "get_event_flowintel_cases_events__event_uuid__flowintel_cases_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "sinks:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "event_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Event Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FlowintelCaseLink"
+                  },
+                  "title": "Response Get Event Flowintel Cases Events  Event Uuid  Flowintel Cases Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/notifications": {
       "get": {
         "tags": [
@@ -25408,6 +25463,70 @@
         },
         "type": "object",
         "title": "FeedUpdate"
+      },
+      "FlowintelCaseLink": {
+        "properties": {
+          "sink_id": {
+            "type": "integer",
+            "title": "Sink Id"
+          },
+          "sink_name": {
+            "type": "string",
+            "title": "Sink Name"
+          },
+          "case_id": {
+            "type": "integer",
+            "title": "Case Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "attributes": {
+            "type": "integer",
+            "title": "Attributes"
+          },
+          "outcome": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Outcome"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sink_id",
+          "sink_name",
+          "case_id",
+          "url",
+          "title",
+          "completed",
+          "attributes",
+          "outcome"
+        ],
+        "title": "FlowintelCaseLink",
+        "description": "An event's case in Flowintel, as one Flowintel sink keeps it."
       },
       "FormatOptions": {
         "properties": {
@@ -35363,7 +35482,8 @@
               "webhook",
               "sentinel",
               "defender",
-              "elastic"
+              "elastic",
+              "flowintel"
             ],
             "title": "Type"
           },
@@ -35498,7 +35618,8 @@
               "webhook",
               "sentinel",
               "defender",
-              "elastic"
+              "elastic",
+              "flowintel"
             ],
             "title": "Type"
           },

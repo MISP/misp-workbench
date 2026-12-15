@@ -13,7 +13,14 @@ from pydantic import (
 )
 
 SinkType = Literal[
-    "splunk_hec", "gelf", "syslog", "webhook", "sentinel", "defender", "elastic"
+    "splunk_hec",
+    "gelf",
+    "syslog",
+    "webhook",
+    "sentinel",
+    "defender",
+    "elastic",
+    "flowintel",
 ]
 
 # What secrets read back as. Sending it back unchanged on update keeps the
@@ -176,6 +183,46 @@ class ElasticConfig(BaseModel):
         return value
 
 
+class FlowintelConfig(BaseModel):
+    """Flowintel cases, one per event (see ``app.services.sinks.flowintel``)."""
+
+    # Flowintel's URL, e.g. https://flowintel.example.com
+    url: str
+    # A Flowintel user's API key (Account -> API key). Its user needs the
+    # MISP editor permission to add attributes to cases.
+    api_key: str
+    verify_tls: bool = True
+    ca_cert: Optional[str] = None
+    # Tasks added to each new case, e.g. Triage, Block, Hunt.
+    tasks: list[str] = Field([], max_length=20)
+    # A Flowintel case template to create cases from (its tasks included).
+    template_id: Optional[int] = Field(None, ge=1)
+    # Cases are private to the API key user's organisation.
+    private: bool = False
+    # misp-workbench's own URL, for the link from a case back to its event.
+    workbench_url: Optional[str] = None
+    # Completed cases' verdicts come back as sightings.
+    feedback: bool = True
+    # On completion, attributes still flagged for IDS (and given no verdict)
+    # count as confirmed malicious too, not only those marked so.
+    confirm_flagged: bool = False
+
+    _check_url = field_validator("url")(_http_url)
+
+    @field_validator("workbench_url")
+    @classmethod
+    def _check_workbench_url(cls, value: Optional[str]) -> Optional[str]:
+        return _http_url(value) if value else None
+
+    @field_validator("tasks")
+    @classmethod
+    def _check_tasks(cls, value: list[str]) -> list[str]:
+        tasks = [t.strip() for t in value if t and t.strip()]
+        if any(len(t) > 255 for t in tasks):
+            raise ValueError("a task title is at most 255 characters")
+        return list(dict.fromkeys(tasks))
+
+
 CONFIG_MODELS: dict[str, type[BaseModel]] = {
     "splunk_hec": SplunkHecConfig,
     "gelf": GelfConfig,
@@ -184,6 +231,7 @@ CONFIG_MODELS: dict[str, type[BaseModel]] = {
     "sentinel": SentinelConfig,
     "defender": DefenderConfig,
     "elastic": ElasticConfig,
+    "flowintel": FlowintelConfig,
 }
 
 # Config fields holding credentials, masked on read.
@@ -193,6 +241,7 @@ SECRET_FIELDS: dict[str, tuple[str, ...]] = {
     "sentinel": ("client_secret",),
     "defender": ("client_secret",),
     "elastic": ("api_key", "password"),
+    "flowintel": ("api_key",),
 }
 
 
@@ -302,3 +351,19 @@ class SinkTestResult(BaseModel):
 
 class SinkDeliveryQueued(BaseModel):
     task_id: str
+
+
+class FlowintelCaseLink(BaseModel):
+    """An event's case in Flowintel, as one Flowintel sink keeps it."""
+
+    sink_id: int
+    sink_name: str
+    case_id: int
+    url: str
+    title: str
+    completed: bool
+    # How many of the event's attributes went into the case.
+    attributes: int
+    # The verdicts reported back as sightings: "type|value" -> sighting type.
+    outcome: dict[str, str]
+    updated_at: Optional[datetime] = None

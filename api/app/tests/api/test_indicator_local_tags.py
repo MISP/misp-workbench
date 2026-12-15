@@ -146,7 +146,7 @@ class TestSinks:
         transport = SimpleNamespace(send=sent.extend, close=lambda: None)
         monkeypatch.setattr(sinks_repository, "open_transport", lambda *args: transport)
         sinks_repository._send_in_batches(
-            SimpleNamespace(type="webhook", config={}), iter([[self._record()]])
+            SimpleNamespace(id=1, type="webhook", config={}), iter([[self._record()]])
         )
         assert [r["tags"] for r in sent] == [["campaign:derived", "tlp:green"]]
         assert "local_tags" not in sent[0]

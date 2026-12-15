@@ -45,13 +45,28 @@ def get_sink(db: Session, sink_id: int) -> Optional[sink_models.Sink]:
     return db.query(sink_models.Sink).filter(sink_models.Sink.id == sink_id).first()
 
 
-def _check_profile(db: Session, filters) -> None:
+def _check_profile(db: Session, filters, sink_type: Optional[str] = None) -> None:
     from fastapi import HTTPException, status
 
     from app.repositories import detection_profiles
 
     if filters is None:
         return
+    if sink_type == "flowintel":
+        # A case is an event's: Flowintel takes attributes with their event.
+        if filters.sync_membership or filters.indicator_mode:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Flowintel cases are made of events: no membership sync or "
+                "indicator mode",
+            )
+        if filters.profile_id is not None:
+            profile = detection_profiles.get_profile(db, filters.profile_id)
+            if profile is not None and profile.granularity != "attributes":
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    "Flowintel takes a detection profile of attributes",
+                )
     profile = None
     if filters.profile_id is not None:
         profile = detection_profiles.get_profile(db, filters.profile_id)
@@ -69,7 +84,7 @@ def _check_profile(db: Session, filters) -> None:
 
 
 def create_sink(db: Session, sink: sink_schemas.SinkCreate) -> sink_models.Sink:
-    _check_profile(db, sink.filters)
+    _check_profile(db, sink.filters, sink.type)
     now = _now()
     db_sink = sink_models.Sink(
         name=sink.name,
@@ -156,7 +171,7 @@ def update_sink(
             _merge_secrets(db_sink.type, db_sink.config or {}, payload.config),
         )
     if payload.filters is not None:
-        _check_profile(db, payload.filters)
+        _check_profile(db, payload.filters, db_sink.type)
         db_sink.filters = payload.filters.model_dump()
     db_sink.updated_at = _now()
     db.commit()
@@ -374,7 +389,7 @@ def _profile_filters(filters: dict, apply_filters: bool) -> dict:
 
 def _send_in_batches(sink: sink_models.Sink, batches: Iterator[list[dict]]) -> int:
     """Send records over one transport, BATCH_SIZE at a time."""
-    transport = open_transport(sink.type, sink.config)
+    transport = open_transport(sink.type, sink.config, sink.id)
     sent = 0
     try:
         pending: list[dict] = []
@@ -724,7 +739,7 @@ def send_test(sink: sink_models.Sink) -> sink_schemas.SinkTestResult:
     indicator sent there could block, and would stay until it expired.
     """
     record = formatters.build_record(TEST_RECORD_ATTRIBUTE, TEST_RECORD_EVENT)
-    transport = open_transport(sink.type, sink.config)
+    transport = open_transport(sink.type, sink.config, sink.id)
     try:
         if hasattr(transport, "check"):
             transport.check()

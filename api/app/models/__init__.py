@@ -2,6 +2,7 @@ from app.models.api_key import ApiKey  # noqa
 from app.models.audit_log import AuditLog  # noqa
 from app.models.export import Export, ExportDelta, ExportToken  # noqa
 from app.models.edl import Edl, EdlToken  # noqa
+from app.models.flowintel import FlowintelCase  # noqa
 from app.models.taxii import TaxiiCollection, TaxiiObject  # noqa
 from app.models.alert_receiver import AlertReceiver  # noqa
 from app.models.sink import Sink  # noqa

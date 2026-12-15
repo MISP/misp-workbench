@@ -14,9 +14,11 @@ instead of on its next poll.
 | `sentinel` | STIX 2.1 indicators through the [upload API](https://learn.microsoft.com/en-us/azure/sentinel/stix-objects-api) | Microsoft Sentinel |
 | `defender` | Custom indicators through the [indicators API](https://learn.microsoft.com/en-us/defender-endpoint/api/import-ti-indicators) | Microsoft Defender for Endpoint |
 | `elastic` | ECS `threat.indicator.*` documents, bulk-indexed | Elastic Security indicator match rules |
+| `flowintel` | A case per event, through [Flowintel](https://github.com/flowintel/flowintel)'s REST API | Case management, analyst verdicts back as sightings |
 
-The last three are [vendor APIs](#vendor-apis): platforms that take threat intel
-only through their own API.
+The `sentinel`, `defender` and `elastic` sinks are [vendor APIs](#vendor-apis):
+platforms that take threat intel only through their own API. `flowintel` is
+covered under [Flowintel](#flowintel).
 
 Sinks are managed under ***Share*** → ***Sinks***. Because they send data
 off the instance, they need the `sinks:*` scopes, which only the admin role has
@@ -227,6 +229,76 @@ like with like. An index that already exists, from a template of your own, is
 left as it is. Don't use a data stream (`logs-*-*`): a removal needs to
 delete documents by id.
 
+## Flowintel
+
+!!! warning "Beta"
+    The Flowintel sink is in beta, and the UI marks it so. It has been run
+    against Flowintel 4.1.0 (the `ghcr.io/flowintel/flowintel:4.1.0` image).
+
+A `flowintel` sink turns each event it is sent into a
+[Flowintel](https://github.com/flowintel/flowintel) case:
+
+- **Title:** the event's info followed by its uuid,
+  `Phishing wave [0b2a4c6e-…]`. Flowintel case titles are unique, and two
+  events can share an info.
+- **Description:** a link back to the event (from **misp-workbench URL**),
+  its uuid, organisation, date, threat level and analysis. The **ticket id**
+  is the event's uuid.
+- **Tags:** the event's taxonomy tags and galaxy clusters. Flowintel refuses
+  a case that has a tag or cluster it doesn't know, so those are left out
+  one by one.
+- **Content:** the event's attributes go in as MISP attributes, and its
+  objects as MISP objects built from the same templates. The IDS flag,
+  comment, first seen and last seen are kept. A verdict already in a comment
+  (`verdict:benign`) is taken out, so only verdicts given in Flowintel come
+  back.
+- **Tasks:** **Tasks** adds tasks to each new case. **Case template** creates
+  the case from a Flowintel template, with that template's tasks, by id.
+
+**Publishing again** adds what is new to the same case and never adds a value
+twice: a new attribute goes into the case, and a new object attribute goes
+into its object. Tags, the description and the tasks are only set when the
+case is opened, so an analyst's edits to them stay. misp-workbench remembers
+each event's case. If that record is lost, the case is found again by its
+title. If the case was deleted in Flowintel, publishing opens a new one. The
+event view lists the event's cases, with a button to send it again.
+
+The sink sends events' attributes, so it takes no consolidated indicators, no
+membership sync, and only detection profiles of attributes. Its filters, such
+as **Only attributes flagged for IDS**, choose what goes into the case.
+
+### Verdicts back
+
+Flowintel has no webhooks. Every five minutes, misp-workbench reads the cases
+completed since it last looked (`flowintel-outcomes`). It records a sighting
+for every attribute the sink sent that has a verdict, reported as the local
+organisation with the source `Flowintel case <id>`:
+
+| In the completed case | Sighting |
+|---|---|
+| The comment says `verdict:benign` (or `verdict:false-positive`, `verdict:fp`) | `false-positive` |
+| Sent flagged for IDS, and the flag was cleared | `false-positive` |
+| The comment says `verdict:malicious` (or `verdict:true-positive`, `verdict:tp`) | `positive` |
+| Still flagged for IDS, with **Attributes still flagged for IDS on completion were confirmed** on | `positive` |
+
+False-positive sightings feed [false-positive feedback](sightings.md#false-positive-feedback), and
+both kinds count toward indicator scores. A value gets one sighting per
+verdict per case. A case that is reopened and completed again is read again,
+and only a changed verdict is reported. Turn off **Report verdicts of
+completed cases as sightings** to send cases only.
+
+### Setting it up
+
+1. In Flowintel, create a role with the **MISP editor** permission, which
+   adding attributes and objects to a case needs, and a user with that role.
+   Copy the user's API key.
+2. Create a `flowintel` sink with Flowintel's URL and the key. **Test** checks
+   that the key is accepted.
+3. Publish an event, or open one and press **Send** in its Flowintel card.
+
+The API key is masked like other sink secrets, and changing the URL requires
+entering it again.
+
 ## TLS
 
 HTTP sinks always use the URL's scheme. GELF and TCP syslog can enable TLS.
@@ -236,7 +308,8 @@ certificate (PEM)** instead of turning verification off. **Verify TLS
 certificate** can be disabled per sink as a last resort.
 
 Secrets (the HEC token, the webhook signing secret, the Microsoft client
-secret, the Elastic API key or password) are never returned by the API; they
+secret, the Elastic API key or password, the Flowintel API key) are never
+returned by the API; they
 read back as `********`. Sending that value back on an update keeps the stored
 secret, but only while the connection settings stay the same: the URL (or host
 and port), TLS, certificate verification and CA certificate, and for the
@@ -260,6 +333,7 @@ Errors report the HTTP status, never the endpoint's response body.
 | `DELETE` | `/sinks/{id}` | Delete a sink | `sinks:delete` |
 | `POST` | `/sinks/{id}/test` | Send one test indicator now (vendor APIs: check the credentials); returns `{ok, error}` | `sinks:test` |
 | `POST` | `/sinks/{id}/deliver/{event_uuid}` | Queue a delivery of one event, published or not (backfill, replay) | `sinks:test` |
+| `GET` | `/events/{event_uuid}/flowintel-cases` | The event's Flowintel cases, one per Flowintel sink, with the verdicts reported back | `sinks:read` |
 
 ```json
 POST /sinks/

@@ -207,9 +207,14 @@ TRANSPORTS = {
 }
 
 
-def open_transport(sink_type: str, config: dict):
+def open_transport(sink_type: str, config: dict, sink_id: Optional[int] = None):
     if sink_type in TRANSPORTS:
         return TRANSPORTS[sink_type](config)
+    if sink_type == "flowintel":
+        # Cases are remembered per sink: the transport needs to know which.
+        from app.services.sinks.flowintel import FlowintelTransport
+
+        return FlowintelTransport(config, sink_id)
     # Vendor APIs (Sentinel, Defender, Elastic) build on this module.
     from app.services.sinks import vendors
 

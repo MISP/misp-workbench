@@ -86,6 +86,12 @@ celery_app.conf.update(
             "schedule": 300.0,
             "options": {"expires": 300},
         },
+        # Flowintel has no webhooks: read the verdicts of completed cases.
+        "flowintel-outcomes": {
+            "task": "app.worker.tasks.poll_flowintel_outcomes",
+            "schedule": 300.0,
+            "options": {"expires": 300},
+        },
         # Organisations' warninglists: match the indicators written since the
         # last run.
         "local-warninglists-evaluate-recent": {
@@ -1820,6 +1826,39 @@ def sync_sink_memberships():
     for sink_id in sink_ids:
         sync_sink_membership.apply_async((sink_id,), queue="sinks")
     return len(sink_ids)
+
+
+@celery_app.task(queue="sinks", ignore_result=True)
+def poll_flowintel_outcomes():
+    """Queue a read of every Flowintel sink's completed cases."""
+    from app.repositories import flowintel as flowintel_repository
+
+    with Session(engine) as db:
+        sink_ids = flowintel_repository.feedback_sinks(db)
+    for sink_id in sink_ids:
+        poll_flowintel_sink.apply_async((sink_id,), queue="sinks")
+    return len(sink_ids)
+
+
+@celery_app.task(queue="sinks")
+def poll_flowintel_sink(sink_id: int):
+    """Turn the verdicts of one sink's newly completed cases into sightings."""
+    from app.models import sink as sink_models
+    from app.repositories import flowintel as flowintel_repository
+    from app.services.sinks.transports import SinkDeliveryError
+
+    with Session(engine) as db:
+        sink = db.get(sink_models.Sink, sink_id)
+        if sink is None or sink.type != "flowintel" or not sink.enabled:
+            return 0
+        try:
+            return flowintel_repository.poll_sink(db, sink)
+        except SinkDeliveryError as error:
+            # Next run tries again; the sink's own status is for deliveries.
+            logger.warning(
+                "Flowintel sink %s: outcomes not read: %s", sink_id, error
+            )
+            return 0
 
 
 @celery_app.task(queue=BULK_QUEUE, ignore_result=True)

@@ -24,6 +24,7 @@ import UploadAttachmentsWidget from "@/components/attachments/UploadAttachmentsW
 import CorrelatedEvents from "@/components/correlations/CorrelatedEvents.vue";
 import RelatedVulnerabilities from "@/components/vulnerabilities/RelatedVulnerabilities.vue";
 import RetentionBadge from "@/components/events/RetentionBadge.vue";
+import FlowintelCases from "@/components/sinks/FlowintelCases.vue";
 import { router } from "@/router";
 import { fetchWrapper } from "@/helpers";
 import { Modal } from "bootstrap";
@@ -481,6 +482,7 @@ div.row h3 {
             </div>
           </div>
           <RelatedVulnerabilities :event_uuid="event.uuid" />
+          <FlowintelCases :event_uuid="event.uuid" />
         </div>
         <div class="col col-sm-4">
           <CorrelatedEvents :results="correlated_events" />
