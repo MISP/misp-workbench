@@ -26,6 +26,16 @@ All feed types share a set of base settings:
 | **Fetch immediately** | Enqueue an immediate fetch when the feed is created — hidden in upload mode |
 | **Advanced settings** | A separate, collapsed section: **Authentication** (an auth header sent with every request; network mode only) and indicator scoring (a score modifier and cap for what the feed reports). Its header shows what is set, e.g. *auth header: Authorization · score cap 80* |
 
+## Stored credentials
+
+The values of a feed's headers, and a server's authkey, are write-only: the API
+returns them as `********`. Sending the mask back, or leaving the field out of
+an update, keeps the stored value. Changing where it would be sent (a feed's
+URL or input source, a server's URL or *self signed* setting) requires entering
+it again, so nobody who can edit a feed or server can redirect its credentials
+to a host of their own. Credentials written into a feed's URL are not masked:
+use a header.
+
 ## Where feeds may fetch from
 
 Organisation admins can create feeds, and a feed's content comes back to

@@ -9,6 +9,7 @@ import { Form, Field } from "vee-validate";
 import SourceTrustFields from "@/components/indicators/SourceTrustFields.vue";
 import CollapsibleSection from "@/components/misc/CollapsibleSection.vue";
 import { sourceTrustSummary } from "@/helpers/sourceTrust";
+import { authFromHeaders, headersFromAuth } from "@/helpers/feed-auth";
 import { sourceUrlProblem, useAllowedHosts } from "@/helpers/outbound";
 
 const props = defineProps({
@@ -84,20 +85,14 @@ function onFileCleared() {
   local.settings = next;
 }
 
-const auth = reactive({
-  type: "none",
-  header_name: "Authorization",
-  header_value: "",
-});
+const savedHeaders = { ...local.headers };
+const hasSavedAuth = Object.keys(savedHeaders).length > 0;
+const auth = reactive(authFromHeaders(savedHeaders));
 
 watch(
   auth,
   () => {
-    if (auth.type === "header" && auth.header_name && auth.header_value) {
-      local.headers = { [auth.header_name]: auth.header_value };
-    } else {
-      local.headers = {};
-    }
+    local.headers = headersFromAuth(auth, savedHeaders);
   },
   { deep: true },
 );
@@ -379,7 +374,12 @@ function handleDistributionLevelUpdated(distributionLevelId) {
               type="password"
               v-model="auth.header_value"
               placeholder="Bearer token123"
+              autocomplete="off"
             />
+            <div v-if="hasSavedAuth" class="form-text">
+              Leave as is to keep the current secret, unless you change the
+              header name or the feed's URL.
+            </div>
           </div>
         </div>
       </div>

@@ -70,6 +70,8 @@ function cancel() {
 
 function test() {
   const payload = {
+    // Lets the API use the stored auth header, which reads back masked.
+    feed_id: feed.value.id,
     name: config.value.name,
     url: config.value.url,
     provider: config.value.provider,

@@ -110,10 +110,15 @@ function handleRemoteOrgUpdated(orgId) {
             type="password"
             name="server.authkey"
             v-model="server.authkey"
+            autocomplete="off"
             :class="{ 'is-invalid': errors['server.authkey'] }"
           >
           </Field>
           <div class="invalid-feedback">{{ errors["server.authkey"] }}</div>
+          <div class="form-text">
+            Leave as is to keep the current key, unless you change the URL or
+            the self signed setting.
+          </div>
         </div>
         <div class="mb-3">
           <label for="server.org_id">organisation</label>

@@ -8,9 +8,11 @@ import pytest
 from app.auth import auth
 from app.models import feed as feed_models
 from app.models import organisation as organisation_models
+from app.schemas.secret_mask import SECRET_MASK
 from app.tests.api_tester import ApiTester
 from fastapi import status
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 
 class TestFeedsResource(ApiTester):
@@ -1133,3 +1135,179 @@ class TestFeedDestinations(ApiTester):
         )
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {"hosts": ["*.abuse.ch"]}
+
+
+class TestFeedHeaders(ApiTester):
+    """Header values are write-only, and never follow a feed to a new source."""
+
+    SECRET = "Bearer s3cr3t-feed-token"
+    STORED = {"Authorization": SECRET, "X-Client": "client-id"}
+    MASKED = {"Authorization": SECRET_MASK, "X-Client": SECRET_MASK}
+
+    @pytest.fixture(autouse=True)
+    def _stored_headers(self, db: Session, feed_1: feed_models.Feed):
+        feed_1.url = "https://feed.example/misp"
+        feed_1.input_source = "network"
+        feed_1.headers = dict(self.STORED)
+        db.commit()
+
+    @pytest.mark.parametrize("scopes", [["feeds:read"]])
+    def test_masked_on_read(
+        self, client: TestClient, feed_1: feed_models.Feed, auth_token: auth.Token
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+        feeds = client.get("/feeds/", headers=headers).json()
+        assert [feed["headers"] for feed in feeds] == [self.MASKED]
+        feed = client.get(f"/feeds/{feed_1.id}", headers=headers).json()
+        assert feed["headers"] == self.MASKED
+
+    @pytest.mark.parametrize("scopes", [["feeds:create"]])
+    def test_create(self, client: TestClient, db: Session, auth_token: auth.Token):
+        headers = {"Authorization": "Bearer " + auth_token}
+        payload = {
+            "name": "created",
+            "url": "https://feed.example/created",
+            "provider": "test",
+            "source_format": "misp",
+            "input_source": "network",
+            "headers": self.STORED,
+        }
+        created = client.post("/feeds/", json=payload, headers=headers)
+        assert created.status_code == status.HTTP_201_CREATED, created.text
+        assert created.json()["headers"] == self.MASKED
+        db_feed = db.get(feed_models.Feed, created.json()["id"])
+        assert db_feed.headers == self.STORED
+        db.delete(db_feed)
+        db.commit()
+
+        masked = client.post(
+            "/feeds/", json={**payload, "headers": self.MASKED}, headers=headers
+        )
+        assert masked.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    @pytest.mark.parametrize("scopes", [["feeds:read", "feeds:update"]])
+    def test_update_keeps_masked_headers(
+        self,
+        client: TestClient,
+        db: Session,
+        feed_1: feed_models.Feed,
+        auth_token: auth.Token,
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+
+        def patch(payload):
+            response = client.patch(
+                f"/feeds/{feed_1.id}", json=payload, headers=headers
+            )
+            assert response.status_code == status.HTTP_200_OK, response.text
+            db.refresh(feed_1)
+            return response.json()
+
+        updated = patch({"name": "renamed", "url": feed_1.url, "headers": self.MASKED})
+        assert updated["headers"] == self.MASKED
+        assert feed_1.headers == self.STORED
+        patch({"name": "renamed again"})
+        assert feed_1.headers == self.STORED
+
+        # One replaced, the other kept.
+        patch({"headers": {**self.MASKED, "X-Client": "new"}})
+        assert feed_1.headers == {"Authorization": self.SECRET, "X-Client": "new"}
+
+        # Re-entered along with a new URL.
+        patch({"url": "https://new.example/", "headers": {"Authorization": "new"}})
+        assert feed_1.url == "https://new.example/"
+        assert feed_1.headers == {"Authorization": "new"}
+
+        patch({"headers": {}})
+        assert feed_1.headers == {}
+        # Nothing stored, nothing to protect.
+        patch({"url": "https://other.example/"})
+        assert feed_1.url == "https://other.example/"
+
+    @pytest.mark.parametrize("scopes", [["feeds:update"]])
+    def test_update_binds_headers_to_the_source(
+        self,
+        client: TestClient,
+        db: Session,
+        feed_1: feed_models.Feed,
+        auth_token: auth.Token,
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+
+        def refused(payload):
+            response = client.patch(
+                f"/feeds/{feed_1.id}", json=payload, headers=headers
+            )
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+            assert "Authorization" in response.json()["detail"]
+            assert self.SECRET not in response.text
+            db.refresh(feed_1)
+            assert feed_1.headers == self.STORED
+
+        elsewhere = {"url": "https://attacker.example/"}
+        refused({**elsewhere, "headers": self.MASKED})
+        refused(elsewhere)
+        # Re-entering one header does not release the other.
+        refused({**elsewhere, "headers": {**self.MASKED, "X-Client": "new"}})
+        assert feed_1.url == "https://feed.example/misp"
+
+        # Nor does a detour through a local feed, which sends no headers.
+        local = client.patch(
+            f"/feeds/{feed_1.id}",
+            json={**elsewhere, "input_source": "local"},
+            headers=headers,
+        )
+        assert local.status_code == status.HTTP_200_OK, local.text
+        refused({"input_source": "network"})
+
+    @pytest.mark.parametrize("scopes", [["feeds:update"]])
+    def test_update_refuses_an_unknown_masked_header(
+        self, client: TestClient, feed_1: feed_models.Feed, auth_token: auth.Token
+    ):
+        response = client.patch(
+            f"/feeds/{feed_1.id}",
+            json={"headers": {"X-Renamed": SECRET_MASK}},
+            headers={"Authorization": "Bearer " + auth_token},
+        )
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert "X-Renamed" in response.json()["detail"]
+
+    @pytest.mark.parametrize("scopes", [["feeds:test-connection"]])
+    def test_connection_test_uses_the_stored_headers(
+        self, client: TestClient, feed_1: feed_models.Feed, auth_token: auth.Token
+    ):
+        payload = {
+            "name": feed_1.name,
+            "url": feed_1.url,
+            "provider": "test",
+            "source_format": "misp",
+            "input_source": "network",
+            "headers": self.MASKED,
+            "rules": {},
+        }
+
+        def run(**changes):
+            with patch("app.repositories.feeds._download") as download:
+                download.return_value.status_code = 200
+                download.return_value.json.return_value = {}
+                response = client.post(
+                    "/feeds/misp/test-connection",
+                    json={**payload, **changes},
+                    headers={"Authorization": "Bearer " + auth_token},
+                )
+            return response, download
+
+        response, download = run(feed_id=feed_1.id)
+        assert response.status_code == status.HTTP_200_OK, response.text
+        url, sent = download.call_args.args
+        assert url == "https://feed.example/misp/manifest.json"
+        assert {name: sent[name] for name in self.STORED} == self.STORED
+
+        for changes in (
+            {},
+            {"feed_id": 0},
+            {"feed_id": feed_1.id, "url": "https://attacker.example"},
+        ):
+            response, download = run(**changes)
+            assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+            download.assert_not_called()

@@ -198,12 +198,13 @@ def fetch_single_feed_event(
 
 @router.post("/feeds/misp/test-connection")
 def test_feed_connection(
-    feed: feed_schemas.FeedCreate,
+    feed: feed_schemas.FeedConnectionTest,
+    db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["feeds:test-connection"]
     ),
 ):
-    return feeds_repository.test_misp_feed_connection(feed=feed)
+    return feeds_repository.test_misp_feed_connection(db=db, feed=feed)
 
 
 @router.post("/feeds/csv/preview")

@@ -15,6 +15,7 @@ from app.schemas import feed as feed_schemas
 from app.schemas import user as user_schemas
 from app.schemas import attribute as attribute_schemas
 from app.schemas import event as event_schemas
+from app.schemas.secret_mask import SECRET_MASK
 from app.services import ingest_runs, outbound
 from app.services.attachments import get_attachment
 from app.services.opensearch import get_opensearch_client
@@ -60,7 +61,39 @@ def get_feed_by_id(db: Session, feed_id: int) -> feed_models.Feed:
     return db.query(feed_models.Feed).filter(feed_models.Feed.id == feed_id).first()
 
 
+def _resolve_headers(
+    db_feed: feed_models.Feed | None, headers: dict | None, url: str, input_source: str
+) -> dict | None:
+    """``headers`` with the masked values replaced by the feed's stored ones.
+
+    Only while the feed's source stays the same: otherwise anyone allowed to
+    edit a feed could point it at their own host and receive the headers. A
+    local feed sends none, so switching to one is fine.
+    """
+    masked = [name for name, value in (headers or {}).items() if value == SECRET_MASK]
+    if not masked:
+        return headers
+    stored = (db_feed.headers if db_feed is not None else None) or {}
+    unknown = [name for name in masked if name not in stored]
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"header {', '.join(unknown)} is masked: enter its value",
+        )
+    if input_source != "local" and (url, input_source) != (
+        db_feed.url,
+        db_feed.input_source,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"the feed's source changed: re-enter header {', '.join(masked)} "
+            "to keep using it",
+        )
+    return {**headers, **{name: stored[name] for name in masked}}
+
+
 def create_feed(db: Session, feed: feed_schemas.FeedCreate):
+    _resolve_headers(None, feed.headers, feed.url, feed.input_source)
     db_feed = feed_models.Feed(
         name=feed.name,
         provider=feed.provider,
@@ -112,6 +145,15 @@ def update_feed(
         )
 
     feed_patch = feed.model_dump(exclude_unset=True)
+    # Headers left out are kept, on the same terms as masked ones.
+    headers = _resolve_headers(
+        db_feed,
+        feed_patch.get("headers", dict.fromkeys(db_feed.headers or {}, SECRET_MASK)),
+        feed_patch.get("url", db_feed.url),
+        feed_patch.get("input_source", db_feed.input_source),
+    )
+    if "headers" in feed_patch:
+        feed_patch["headers"] = headers
     trust_before = (db_feed.score_modifier, db_feed.score_cap)
     for key, value in feed_patch.items():
         setattr(db_feed, key, value)
@@ -727,7 +769,9 @@ def fetch_single_feed_event(db: Session, feed_id: int, event_uuid: str, user):
     return {"task": {"id": result.id, "name": "fetch_feed_event", "status": result.status}}
 
 
-def test_misp_feed_connection(feed: feed_schemas.FeedCreate):
+def test_misp_feed_connection(db: Session, feed: feed_schemas.FeedConnectionTest):
+    db_feed = get_feed_by_id(db, feed.feed_id) if feed.feed_id is not None else None
+    feed.headers = _resolve_headers(db_feed, feed.headers, feed.url, feed.input_source)
     try:
         response = get_feed_manifest(feed)
         if response.status_code == 200:
