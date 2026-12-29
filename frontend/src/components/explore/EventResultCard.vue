@@ -15,6 +15,12 @@ defineEmits(["event-deleted"]);
 
 const { expanded, onCardClick } = useCardExpand();
 
+// Why the search matched this event: its own fields, its attributes, or
+// both. Absent when the search looked at the events' own fields only.
+function moreValues(match) {
+  return match.attribute_count - (match.attribute_values?.length || 0);
+}
+
 const threatLevelMap = {
   1: { label: "high", cls: "bg-danger" },
   2: { label: "medium", cls: "bg-warning text-dark" },
@@ -78,6 +84,38 @@ const analysisMap = {
     <div class="card-body">
       <div class="alert alert-info h6 mt-2" role="alert">
         {{ event._source.info }}
+      </div>
+      <div
+        v-if="event.match"
+        class="d-flex align-items-center gap-2 mb-2 flex-wrap small text-muted event-match"
+      >
+        <span>matched:</span>
+        <span
+          v-if="event.match.event_fields"
+          class="badge text-bg-light border"
+          title="The query matches the event's own fields (title, tags, ...)"
+          >event fields</span
+        >
+        <template v-if="event.match.attribute_count">
+          <span
+            class="badge text-bg-success"
+            :title="`${event.match.attribute_count} of this event's attributes match the query`"
+            >{{ event.match.attribute_count }} matching attribute{{
+              event.match.attribute_count === 1 ? "" : "s"
+            }}</span
+          >
+          <code
+            v-for="attribute in event.match.attribute_values"
+            :key="`${attribute.type}:${attribute.value}`"
+            class="text-truncate"
+            style="max-width: 20rem"
+            :title="`${attribute.type}: ${attribute.value}`"
+            >{{ attribute.value }}</code
+          >
+          <span v-if="moreValues(event.match) > 0"
+            >+{{ moreValues(event.match) }} more</span
+          >
+        </template>
       </div>
       <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
         <span

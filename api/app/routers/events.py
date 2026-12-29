@@ -71,6 +71,14 @@ async def search_events(
     sort_by: Optional[str] = Query("@timestamp", pattern="^(_score|@timestamp)$"),
     sort_order: Optional[str] = Query("desc", pattern="^(asc|desc)$"),
     include_deleted: bool = Query(False),
+    match_attributes: bool = Query(
+        True,
+        description=(
+            "Also match events that hold an attribute matching the query, so "
+            "searching a value finds the events it is in. False searches the "
+            "events' own fields only."
+        ),
+    ),
     user: user_schemas.User = Security(get_current_active_user, scopes=["events:read"]),
 ):
 
@@ -79,6 +87,7 @@ async def search_events(
     return events_repository.search_events(
         query, page, from_value, size, sort_by, sort_order,
         include_deleted=include_deleted,
+        match_attributes=match_attributes,
     )
 
 
@@ -87,9 +96,15 @@ async def get_events_histogram(
     query: str = Query(..., min_length=0),
     interval: Optional[str] = Query("1d", pattern="^(1d|1w|1M)$"),
     include_deleted: bool = Query(False),
+    match_attributes: bool = Query(True),
     user: user_schemas.User = Security(get_current_active_user, scopes=["events:read"]),
 ):
-    return events_repository.search_events_histogram(query, interval, include_deleted=include_deleted)
+    return events_repository.search_events_histogram(
+        query,
+        interval,
+        include_deleted=include_deleted,
+        match_attributes=match_attributes,
+    )
 
 
 @router.get("/events/export")
