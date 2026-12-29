@@ -2,9 +2,11 @@ import pytest
 from app.auth import auth
 from app.models import organisation as organisation_models
 from app.models import server as server_models
+from app.schemas.secret_mask import SECRET_MASK
 from app.tests.api_tester import ApiTester
 from fastapi import status
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 
 class TestServersResource(ApiTester):
@@ -256,3 +258,103 @@ class TestServerDestinations(ApiTester):
         )
         assert response.status_code == status.HTTP_200_OK
         assert response.json() == {"hosts": ["misp.partner.example"]}
+
+
+class TestServerAuthkey(ApiTester):
+    """The authkey is write-only, and never follows a server to a new host."""
+
+    KEY = "JOvupq7Y96531wkWZBrIgbaxqaZIQqaYs9izZJ0g"
+
+    @pytest.mark.parametrize("scopes", [["servers:read"]])
+    def test_masked_on_read(
+        self,
+        client: TestClient,
+        server_1: server_models.Server,
+        auth_token: auth.Token,
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+        for path in ("/servers/", f"/servers/{server_1.id}"):
+            response = client.get(path, headers=headers)
+            assert response.status_code == status.HTTP_200_OK
+            assert self.KEY not in response.text
+            assert SECRET_MASK in response.text
+
+    @pytest.mark.parametrize("scopes", [["servers:create"]])
+    def test_create(
+        self,
+        client: TestClient,
+        db: Session,
+        organisation_1: organisation_models.Organisation,
+        auth_token: auth.Token,
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+        payload = {
+            "name": "created",
+            "url": "https://misp.partner.example",
+            "authkey": self.KEY,
+            "org_id": organisation_1.id,
+            "remote_org_id": 1,
+            "push": False,
+            "pull": True,
+            "push_sightings": False,
+            "push_galaxy_clusters": False,
+            "pull_galaxy_clusters": False,
+            "publish_without_email": True,
+            "self_signed": False,
+            "internal": False,
+            "unpublish_event": False,
+            "skip_proxy": False,
+            "caching_enabled": False,
+            "priority": 0,
+        }
+        created = client.post("/servers/", json=payload, headers=headers)
+        assert created.status_code == status.HTTP_201_CREATED, created.text
+        assert created.json()["authkey"] == SECRET_MASK
+        # What is stored is the key itself.
+        assert db.get(server_models.Server, created.json()["id"]).authkey == self.KEY
+
+        masked = client.post(
+            "/servers/", json={**payload, "authkey": SECRET_MASK}, headers=headers
+        )
+        assert masked.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    @pytest.mark.parametrize("scopes", [["servers:read", "servers:update"]])
+    def test_update(
+        self,
+        client: TestClient,
+        db: Session,
+        server_1: server_models.Server,
+        auth_token: auth.Token,
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+        path = f"/servers/{server_1.id}"
+
+        def patch(payload):
+            response = client.patch(path, json=payload, headers=headers)
+            db.refresh(server_1)
+            return response
+
+        # Sending the whole masked server back, as the edit form does.
+        server = client.get(path, headers=headers).json()
+        response = patch({**server, "name": "renamed"})
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["authkey"] == SECRET_MASK
+        assert server_1.name == "renamed"
+        assert server_1.authkey == self.KEY
+
+        # A new destination, or weaker verification, needs the key again.
+        for change in ({"url": "https://attacker.example"}, {"self_signed": False}):
+            for authkey in ({}, *({"authkey": v} for v in (SECRET_MASK, "", None))):
+                response = patch({**change, **authkey})
+                assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+                assert "authkey" in response.json()["detail"]
+                assert self.KEY not in response.text
+        assert server_1.url == "http://localhost"
+        assert server_1.self_signed is True
+        assert server_1.authkey == self.KEY
+
+        response = patch({"url": "https://new.example", "authkey": "n" * 40})
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json()["authkey"] == SECRET_MASK
+        assert server_1.url == "https://new.example"
+        assert server_1.authkey == "n" * 40
