@@ -8,9 +8,11 @@ import pytest
 from app.auth import auth
 from app.models import feed as feed_models
 from app.models import organisation as organisation_models
+from app.repositories import feeds as feeds_repository
+from app.schemas import feed as feed_schemas
 from app.schemas.secret_mask import SECRET_MASK
 from app.tests.api_tester import ApiTester
-from fastapi import status
+from fastapi import HTTPException, status
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -1342,3 +1344,77 @@ class TestFeedHeaders(ApiTester):
         assert self.SECRET not in response.text
         get_attachment.assert_called_once_with("https://attacker.example/manifest.json")
         download.assert_not_called()
+
+    @pytest.mark.parametrize("scopes", [["feeds:update"]])
+    def test_host_header_needs_the_secret_again(
+        self,
+        client: TestClient,
+        db: Session,
+        feed_1: feed_models.Feed,
+        auth_token: auth.Token,
+    ):
+        def update(headers):
+            response = client.patch(
+                f"/feeds/{feed_1.id}",
+                json={"headers": headers},
+                headers={"Authorization": "Bearer " + auth_token},
+            )
+            db.refresh(feed_1)
+            return response.status_code
+
+        for name in ("Host", "host"):
+            assert update({**self.MASKED, name: "attacker.example"}) == 422
+            assert feed_1.headers == self.STORED
+        entered = {"Authorization": "new", "Host": "vhost.example"}
+        assert update(entered) == 200
+        # Kept along with the rest once it is stored.
+        assert update(dict.fromkeys(entered, SECRET_MASK)) == 200
+        assert feed_1.headers == entered
+
+    def test_update_checks_the_current_source(
+        self, db: Session, feed_1: feed_models.Feed
+    ):
+        """The feed is re-read under lock, not taken from the session."""
+        assert feed_1.url == "https://feed.example/misp"
+        with Session(db.get_bind()) as other:
+            moved = other.get(feed_models.Feed, feed_1.id)
+            moved.url = "https://attacker.example/"
+            moved.headers = {"X-Client": "x"}
+            other.commit()
+
+        with pytest.raises(HTTPException) as refused:
+            feeds_repository.update_feed(
+                db,
+                feed_1.id,
+                feed_schemas.FeedUpdate(headers={**self.MASKED, "X-Client": "new"}),
+            )
+        assert refused.value.status_code == 422
+        db.rollback()
+        db.refresh(feed_1)
+        assert feed_1.headers == {"X-Client": "x"}
+
+    def test_errors_never_quote_header_values(self, monkeypatch):
+        monkeypatch.setattr("app.services.outbound.allowed_hosts", lambda kind: [])
+        monkeypatch.setattr(
+            "app.services.outbound.check_destination", lambda *args, **kwargs: None
+        )
+        # requests quotes an invalid value in its error.
+        for fetch in (
+            feeds_repository.fetch_csv_content_from_network,
+            feeds_repository.fetch_json_content_from_network,
+        ):
+            with pytest.raises(HTTPException) as invalid:
+                fetch("https://feed.example/", {"Authorization": self.SECRET + "\n"})
+            assert "header of the feed is invalid" in invalid.value.detail
+            assert "s3cr3t" not in invalid.value.detail
+
+            # A server may echo what it was sent.
+            with patch("app.repositories.feeds._download") as download:
+                download.return_value.status_code = 403
+                download.return_value.text = (
+                    f"denied: {self.SECRET} (s3cr3t-feed-token)"
+                )
+                with pytest.raises(HTTPException) as echoed:
+                    fetch("https://feed.example/", self.STORED)
+            assert "denied" in echoed.value.detail
+            assert "s3cr3t" not in echoed.value.detail

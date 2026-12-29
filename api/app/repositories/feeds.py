@@ -44,13 +44,31 @@ MAX_DOWNLOAD_BYTES = MAX_UPLOAD_BYTES
 def _download(url: str, headers: dict) -> requests.Response:
     """A feed URL, fetched within the outbound rules (allowed hosts, no
     loopback or cloud metadata addresses, redirects checked hop by hop)."""
-    return outbound.get(
-        url,
-        outbound.FEEDS,
-        headers=headers,
-        timeout=FEED_REQUEST_TIMEOUT,
-        max_bytes=MAX_DOWNLOAD_BYTES,
-    )
+    try:
+        return outbound.get(
+            url,
+            outbound.FEEDS,
+            headers=headers,
+            timeout=FEED_REQUEST_TIMEOUT,
+            max_bytes=MAX_DOWNLOAD_BYTES,
+        )
+    except requests.exceptions.InvalidHeader:
+        # The original message quotes the value, which may be a credential.
+        raise ValueError(
+            "a header of the feed is invalid: check it for spaces or line breaks"
+        ) from None
+
+
+def _error_body(response, headers: dict | None) -> str:
+    """The body of a failed response, without the header values it may echo."""
+    text = response.text
+    for name, value in (headers or {}).items():
+        if name == "User-Agent" or not isinstance(value, str) or not value.strip():
+            continue
+        # The whole value, then the credential alone ("Bearer <token>").
+        for secret in (value, value.split()[-1]):
+            text = text.replace(secret, SECRET_MASK)
+    return text
 
 
 def get_feeds(db: Session, skip: int = 0, limit: int = 100):
@@ -87,6 +105,16 @@ def _resolve_headers(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"the feed's source changed: re-enter header {', '.join(masked)} "
+            "to keep using it",
+        )
+    # Behind a shared address (a CDN), Host decides who gets the request.
+    if any(
+        name.lower() == "host" and name not in masked and value != stored.get(name)
+        for name, value in headers.items()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"the Host header changed: re-enter header {', '.join(masked)} "
             "to keep using it",
         )
     return {**headers, **{name: stored[name] for name in masked}}
@@ -137,7 +165,15 @@ def update_feed(
     feed_id: int,
     feed: feed_schemas.FeedUpdate,
 ) -> feed_models.Feed:
-    db_feed = get_feed_by_id(db, feed_id=feed_id)
+    # Locked and re-read: a concurrent update must not change the source
+    # between checking that the stored headers may be kept and saving them.
+    db_feed = (
+        db.query(feed_models.Feed)
+        .filter(feed_models.Feed.id == feed_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
 
     if db_feed is None:
         raise HTTPException(
@@ -338,13 +374,14 @@ def fetch_feed_event_by_uuid(feed, event_uuid):
         return get_local_misp_event(feed.url, event_uuid)
 
     url = f"{feed.url}/{event_uuid}.json"
-    response = _download(url, build_feed_headers(feed))
+    headers = build_feed_headers(feed)
+    response = _download(url, headers)
     if response.status_code == 200:
         return response.json()
     else:
         raise HTTPException(
             status_code=response.status_code,
-            detail=f"Failed to fetch event {event_uuid}: {response.text}",
+            detail=f"Failed to fetch event {event_uuid}: {_error_body(response, headers)}",
         )
 
 
@@ -612,7 +649,7 @@ def explore_misp_feed(db: Session, feed_id: int, page: int = 0, limit: int = 20)
     if req.status_code != 200:
         raise HTTPException(
             status_code=req.status_code,
-            detail=f"Failed to fetch feed manifest: {req.text}",
+            detail=f"Failed to fetch feed manifest: {_error_body(req, feed.headers)}",
         )
 
     manifest = req.json()
@@ -792,7 +829,7 @@ def test_misp_feed_connection(db: Session, feed: feed_schemas.FeedConnectionTest
         else:
             raise HTTPException(
                 status_code=response.status_code,
-                detail=f"Failed to connect to feed: {response.text}",
+                detail=f"Failed to connect to feed: {_error_body(response, feed.headers)}",
             )
     except Exception as e:
         raise HTTPException(
@@ -1052,7 +1089,7 @@ def fetch_csv_content_from_network(url: str, extra_headers: dict = None) -> list
         else:
             raise HTTPException(
                 status_code=response.status_code,
-                detail=f"Failed to fetch CSV feed: {response.text}",
+                detail=f"Failed to fetch CSV feed: {_error_body(response, headers)}",
             )
     except Exception as e:
         raise HTTPException(
@@ -1200,7 +1237,7 @@ def fetch_json_content_from_network(url: str, extra_headers: dict = None) -> str
         else:
             raise HTTPException(
                 status_code=response.status_code,
-                detail=f"Failed to fetch JSON feed: {response.text}",
+                detail=f"Failed to fetch JSON feed: {_error_body(response, headers)}",
             )
     except HTTPException:
         raise
