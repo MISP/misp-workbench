@@ -10,6 +10,26 @@ The Explore view provides an interactive search interface over the OpenSearch in
 
 Queries are written in **Lucene query syntax** and executed simultaneously against the `misp-events`, `misp-attributes` and `misp-indicators` indices (and correlations), one tab each. Results from whichever index has hits appear first.
 
+### Events by the attributes they hold
+
+The **Events** tab lists the events whose own fields match the query **and**
+the events that hold an attribute matching it, so searching a value such as
+`185.220.101.42` lists every event it appears in. The attributes are searched
+as the **Attributes** tab searches them (deleted ones only with **Include
+deleted**), and the events' count and the timeline follow the same rule.
+
+Each result says why it matched, under its title: **event fields**, and/or
+**N matching attributes** with a few of their values. With the results sorted
+by score, events with more matching attributes come first.
+
+A broad query (`type:ip-dst`) can match attributes in a great many events:
+only the 10,000 events with the most matching attributes are brought in, and
+the tab says so when the list was cut. Narrow the query to see the rest.
+
+Turn **Events by attributes** off (under the time range) to match events by
+their own fields only, for example for `info:` or `threat_level:` queries.
+With no search term, only the time range selects events, as before.
+
 The **Indicators** tab shows [consolidated indicators](indicators.md): each type and value once, with its score, sources, TLP and events. It can be sorted by score, last seen, first seen or event count. Its fields are the indicator's: `score:>=60`, `source_keys:"feed:3"`, `tlp:"tlp:amber"`, `tags:"tlp:green"`. A [detection profile](detection-profiles.md#exploring-a-profile) opens here as a query.
 
 Press **Enter** or click the search button to run the query.
@@ -127,3 +147,10 @@ The Explore view drives two search endpoints:
 | `GET` | `/attributes/search` | Search the `misp-attributes` index | `attributes:read` |
 
 Both accept a `query` parameter (Lucene string) and standard `page` / `size` pagination.
+
+`/events/search` and `/events/histogram` also accept `match_attributes`
+(default `true`): `false` searches the events' own fields only. With it on,
+the search response carries `attribute_match` (`enabled`, `events`, `capped`,
+`cap`) and each result a `match` entry (`event_fields`, `attribute_count`,
+`attribute_values`). The MCP `search_events` tool behaves the same way.
+Hunts and the events export still search the events' own fields only.
