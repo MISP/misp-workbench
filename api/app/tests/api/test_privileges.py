@@ -129,8 +129,10 @@ class TestPrivileges(ApiTester):
                 headers=self._headers(caller),
             ).status_code
 
-        assert create(ADMIN) == 403
-        assert create(999999) == 422
+        status_code = create(ADMIN)
+        assert status_code == 403
+        status_code = create(999999)
+        assert status_code == 422
         assert db.query(user_models.User).filter_by(email=payload["email"]).count() == 0
 
     def test_no_stronger_roles(
@@ -146,11 +148,15 @@ class TestPrivileges(ApiTester):
 
         for scopes in (["*"], ["reactor:run"], ["lab:*"], ["events:read", "*:*"]):
             for role_id in (ORG_ADMIN, custom_role.id):
-                assert patch(role_id, {"scopes": scopes}).status_code == 403
+                response = patch(role_id, {"scopes": scopes})
+                assert response.status_code == 403
         # Nor weakening, renaming or deleting one that is stronger.
-        assert patch(ADMIN, {"scopes": []}).status_code == 403
-        assert patch(ADMIN, {"name": "x"}).status_code == 403
-        assert client.delete(f"/roles/{ADMIN}", headers=headers).status_code == 403
+        response = patch(ADMIN, {"scopes": []})
+        assert response.status_code == 403
+        response = patch(ADMIN, {"name": "x"})
+        assert response.status_code == 403
+        response = client.delete(f"/roles/{ADMIN}", headers=headers)
+        assert response.status_code == 403
 
         for role_id, scopes in before.items():
             role = db.get(role_models.Role, role_id)
@@ -161,13 +167,17 @@ class TestPrivileges(ApiTester):
 
         # Roles are shared: changing even a weaker one reaches the users of
         # every organisation.
-        assert patch(custom_role.id, {"scopes": []}).status_code == 403
+        response = patch(custom_role.id, {"scopes": []})
+        assert response.status_code == 403
         path = f"/roles/{custom_role.id}"
-        assert client.delete(path, headers=headers).status_code == 403
+        response = client.delete(path, headers=headers)
+        assert response.status_code == 403
 
         headers = self._headers(make_user(ADMIN))
-        assert patch(custom_role.id, {"scopes": ["lab:*"]}).status_code == 200
-        assert client.delete(path, headers=headers).status_code == 204
+        response = patch(custom_role.id, {"scopes": ["lab:*"]})
+        assert response.status_code == 200
+        response = client.delete(path, headers=headers)
+        assert response.status_code == 204
 
     def test_a_limited_key_adds_no_other_scopes(
         self, client: TestClient, db: Session, make_user, custom_role
@@ -193,14 +203,16 @@ class TestPrivileges(ApiTester):
         headers = self._headers(make_user(ORG_ADMIN, org_2))
         path = f"/organisations/{org_2.uuid if by_uuid else org_2.id}"
         admin = make_user(ADMIN, org_2)
-        assert client.delete(path, headers=headers).status_code == 403
+        response = client.delete(path, headers=headers)
+        assert response.status_code == 403
         db.refresh(admin)
 
         db.delete(admin)
         db.commit()
         make_user(READ_ONLY, org_2)
         db.expire_all()
-        assert client.delete(path, headers=headers).status_code == 204
+        response = client.delete(path, headers=headers)
+        assert response.status_code == 204
 
     @pytest.mark.parametrize(
         "role_id", [ORG_ADMIN, USER, PUBLISHER, SYNC_USER, READ_ONLY]
@@ -231,7 +243,8 @@ class TestPrivileges(ApiTester):
             ),
         ):
             assert response.status_code == 200, response.text
-        assert client.delete(path, headers=headers).status_code == 204
+        response = client.delete(path, headers=headers)
+        assert response.status_code == 204
 
     def test_admin_manages_admins(self, client: TestClient, make_user):
         headers = self._headers(make_user(ADMIN))
