@@ -15,7 +15,7 @@ function onSubmit() {
       emit("user-deleted", { user_id: props.user_id });
       document.getElementById("closeModalButton").click();
     })
-    .catch((error) => (status.error = error));
+    .catch((error) => (status.value.error = error));
 }
 </script>
 

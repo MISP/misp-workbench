@@ -52,7 +52,6 @@ export const useOrganisationsStore = defineStore({
       this.status = { loading: true };
       return await fetchWrapper
         .delete(`${baseUrl}/${id}`)
-        .catch((error) => (this.status = { error }))
         .finally(() => (this.status = { loading: false }));
     },
   },

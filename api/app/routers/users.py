@@ -1,5 +1,7 @@
+from app.auth.privileges import check_can_manage_role, check_can_manage_user
 from app.auth.security import get_current_active_user
 from app.db.session import get_db
+from app.repositories import roles as roles_repository
 from app.repositories import users as users_repository
 from app.schemas import user as user_schemas
 from app.services import audit
@@ -9,6 +11,25 @@ from sqlalchemy.orm import Session
 AUDITED_USER_FIELDS = ("email", "org_id", "role_id", "disabled")
 
 router = APIRouter()
+
+
+def _check_assignable_role(request: Request, db: Session, caller, role_id: int) -> None:
+    role = roles_repository.get_role_by_id(db, role_id)
+    if role is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Role not found"
+        )
+    check_can_manage_role(request, caller, role)
+
+
+def _get_manageable_user(request: Request, db: Session, caller, user_id: int):
+    db_user = users_repository.get_user_by_id(db, user_id=user_id)
+    if db_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    check_can_manage_user(request, caller, db_user)
+    return db_user
 
 
 @router.get("/users/", response_model=list[user_schemas.User])
@@ -52,11 +73,13 @@ def get_user_by_id(
 )
 def create_user(
     user_request: user_schemas.UserCreate,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["users:create"]
     ),
 ):
+    _check_assignable_role(request, db, user, user_request.role_id)
     db_user = users_repository.get_user_by_email(db, email=user_request.email)
     if db_user:
         raise HTTPException(
@@ -75,11 +98,9 @@ def update_user(
         get_current_active_user, scopes=["users:update"]
     ),
 ):
-    db_user = users_repository.get_user_by_id(db, user_id=user_id)
-    if db_user is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
-        )
+    db_user = _get_manageable_user(request, db, current_user, user_id)
+    if user.role_id is not None:
+        _check_assignable_role(request, db, current_user, user.role_id)
 
     before = {f: getattr(db_user, f) for f in AUDITED_USER_FIELDS}
     updated = users_repository.update_user(db=db, user_id=user_id, user=user)
@@ -109,11 +130,13 @@ def update_user(
 def reset_user_password(
     user_id: int,
     reset_request: user_schemas.UserResetPassword,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: user_schemas.User = Security(
         get_current_active_user, scopes=["users:update"]
     ),
 ):
+    _get_manageable_user(request, db, current_user, user_id)
     return users_repository.reset_user_password(
         db=db, user_id=user_id, password=reset_request.password
     )
@@ -122,9 +145,11 @@ def reset_user_password(
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(
     user_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["users:delete"]
     ),
 ):
+    _get_manageable_user(request, db, user, user_id)
     return users_repository.delete_user(db=db, user_id=user_id)
