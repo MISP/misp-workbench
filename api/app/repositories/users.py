@@ -1,4 +1,5 @@
 import logging
+from typing import Optional
 
 from app.auth import auth
 from app.models import user as user_models
@@ -11,8 +12,13 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 
-def get_users(db: Session, skip: int = 0, limit: int = 100):
-    return db.query(user_models.User).offset(skip).limit(limit).all()
+def get_users(
+    db: Session, skip: int = 0, limit: int = 100, org_id: Optional[int] = None
+):
+    query = db.query(user_models.User)
+    if org_id is not None:
+        query = query.filter(user_models.User.org_id == org_id)
+    return query.offset(skip).limit(limit).all()
 
 
 def get_user_by_id(db: Session, user_id: int):

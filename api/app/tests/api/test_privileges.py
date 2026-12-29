@@ -12,7 +12,8 @@ ADMIN, ORG_ADMIN, USER, PUBLISHER, SYNC_USER, READ_ONLY = range(1, 7)
 
 
 class TestPrivileges(ApiTester):
-    """Nobody hands out, or takes over, more than they hold themselves."""
+    """Nobody hands out, or takes over, more than they hold themselves, and
+    only full admins act outside their own organisation."""
 
     @pytest.fixture
     def org_2(self, db: Session):
@@ -158,16 +159,38 @@ class TestPrivileges(ApiTester):
         db.refresh(custom_role)
         assert custom_role.scopes == ["events:read"]
 
-        # Within their own permissions, they still manage roles.
-        assert patch(custom_role.id, {"scopes": ["events:*"]}).status_code == 200
+        # Roles are shared: changing even a weaker one reaches the users of
+        # every organisation.
+        assert patch(custom_role.id, {"scopes": []}).status_code == 403
         path = f"/roles/{custom_role.id}"
+        assert client.delete(path, headers=headers).status_code == 403
+
+        headers = self._headers(make_user(ADMIN))
+        assert patch(custom_role.id, {"scopes": ["lab:*"]}).status_code == 200
         assert client.delete(path, headers=headers).status_code == 204
+
+    def test_a_limited_key_adds_no_other_scopes(
+        self, client: TestClient, db: Session, make_user, custom_role
+    ):
+        _, raw = api_keys_repository.create_key(
+            db,
+            user_id=make_user(ADMIN).id,
+            name="k",
+            scopes=["roles:update", "events:read"],
+        )
+        for scopes, expected in ((["*"], 403), (["events:read"], 200)):
+            response = client.patch(
+                f"/roles/{custom_role.id}",
+                json={"scopes": scopes},
+                headers={"Authorization": raw},
+            )
+            assert response.status_code == expected, response.text
 
     @pytest.mark.parametrize("by_uuid", [False, True])
     def test_no_deleting_admins_with_their_organisation(
         self, client: TestClient, db: Session, make_user, org_2, by_uuid
     ):
-        headers = self._headers(make_user(ORG_ADMIN))
+        headers = self._headers(make_user(ORG_ADMIN, org_2))
         path = f"/organisations/{org_2.uuid if by_uuid else org_2.id}"
         admin = make_user(ADMIN, org_2)
         assert client.delete(path, headers=headers).status_code == 403
@@ -249,3 +272,68 @@ class TestPrivileges(ApiTester):
             headers=self._headers(demoted, ["*"]),
         )
         assert response.status_code == 403
+
+    def test_org_admin_stays_in_their_organisation(
+        self, client: TestClient, db: Session, make_user, org_2
+    ):
+        caller = make_user(ORG_ADMIN)
+        headers = self._headers(caller)
+        colleague = make_user(READ_ONLY)
+        outsider = make_user(READ_ONLY, org_2)
+
+        listed = {u["id"] for u in client.get("/users/", headers=headers).json()}
+        assert {caller.id, colleague.id} <= listed
+        assert outsider.id not in listed
+        assert client.get(f"/users/{colleague.id}", headers=headers).status_code == 200
+
+        path = f"/users/{outsider.id}"
+        new_user = {"role_id": READ_ONLY, "email": "x@test.local", "password": "x"}
+        organisation = {"name": "new organisation", "local": True}
+        refused = [
+            client.get(path, headers=headers),
+            client.patch(path, json={"disabled": True}, headers=headers),
+            client.post(
+                f"{path}/reset-password", json={"password": "x"}, headers=headers
+            ),
+            client.delete(path, headers=headers),
+            client.post(
+                "/users/", json={**new_user, "org_id": org_2.id}, headers=headers
+            ),
+            # Moving a colleague, or themselves, to another organisation.
+            *(
+                client.patch(
+                    f"/users/{user.id}", json={"org_id": org_2.id}, headers=headers
+                )
+                for user in (colleague, caller)
+            ),
+            client.patch(
+                f"/organisations/{org_2.id}", json={"name": "x"}, headers=headers
+            ),
+            client.delete(f"/organisations/{org_2.id}", headers=headers),
+            client.delete(f"/organisations/{org_2.uuid}", headers=headers),
+            client.post("/organisations/", json=organisation, headers=headers),
+        ]
+        assert [r.status_code for r in refused] == [403] * len(refused)
+        db.refresh(outsider)
+        assert outsider.hashed_password == "untouched"
+        db.refresh(caller)
+        assert caller.org_id != org_2.id
+
+        response = client.patch(
+            f"/organisations/{caller.org_id}",
+            json={"description": "ours"},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+
+    def test_full_admin_works_across_organisations(
+        self, client: TestClient, make_user, org_2
+    ):
+        headers = self._headers(make_user(ADMIN))
+        outsider = make_user(READ_ONLY, org_2)
+        listed = {u["id"] for u in client.get("/users/", headers=headers).json()}
+        assert outsider.id in listed
+        response = client.patch(
+            f"/users/{outsider.id}", json={"role_id": USER}, headers=headers
+        )
+        assert response.status_code == 200, response.text

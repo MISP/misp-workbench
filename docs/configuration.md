@@ -69,9 +69,15 @@ user, assigning, editing or deleting a role, and deleting an organisation
 something the caller may not do. An API key is held to its own scopes as well
 as its owner's: one that manages users needs the scopes of the roles they have.
 
-The built-in **Org Admin** role is not confined to one organisation. It manages
-the users of every organisation, except those who hold permissions it lacks,
-such as full admins. Give it only to people trusted with the whole instance.
+Only a full admin (a role with the `*` scope) manages users and organisations
+other than their own. Every other role that has the scopes for it, such as the
+built-in **Org Admin**, sees and manages the users of its own organisation
+only, and cannot create organisations. Roles are shared by every organisation,
+so only a full admin edits or deletes them.
+
+This covers users, roles and organisations. Feeds, MISP servers, runtime
+settings and background tasks belong to the whole instance, and Org Admin
+manages those too.
 
 ## Storage
 

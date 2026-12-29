@@ -1,6 +1,10 @@
 from typing import Union
 from uuid import UUID
-from app.auth.privileges import check_can_manage_user
+from app.auth.privileges import (
+    check_can_manage_user,
+    check_full_admin,
+    check_own_organisation,
+)
 from app.auth.security import get_current_active_user
 from app.db.session import get_db
 from app.repositories import organisations as organisations_repository
@@ -58,6 +62,7 @@ def create_organisation(
         get_current_active_user, scopes=["organisations:create"]
     ),
 ):
+    check_full_admin(user)
     organisation.created_by = user.id
     return organisations_repository.create_organisation(
         db=db, organisation=organisation
@@ -75,6 +80,7 @@ def update_organisation(
         get_current_active_user, scopes=["organisations:update"]
     ),
 ):
+    check_own_organisation(user, organisation_id)
     return organisations_repository.update_organisation(
         db=db, organisation_id=organisation_id, organisation=organisation
     )
@@ -100,6 +106,7 @@ def delete_organisation(
             db, organisation_uuid=organisation_id
         )
     if db_organisation is not None:
+        check_own_organisation(user, db_organisation.id)
         # Its users are deleted with it.
         for member in db_organisation.users:
             check_can_manage_user(request, user, member)

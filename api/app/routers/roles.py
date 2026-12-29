@@ -1,5 +1,5 @@
 from app.auth.auth import AVAILABLE_SCOPES
-from app.auth.privileges import check_can_grant, check_can_manage_role
+from app.auth.privileges import check_can_grant, check_can_manage_role, check_full_admin
 from app.auth.security import get_current_active_user
 from app.db.session import get_db
 from app.repositories import roles as roles_repository
@@ -55,6 +55,7 @@ def update_role(
     db_role = roles_repository.get_role_by_id(db, role_id)
     if db_role is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role not found")
+    check_full_admin(user)
     check_can_manage_role(request, user, db_role)
     check_can_grant(request, user, role_update.scopes)
     return roles_repository.update_role(db, role_id, role_update)
@@ -72,5 +73,6 @@ def delete_role(
     db_role = roles_repository.get_role_by_id(db, role_id)
     if db_role is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role not found")
+    check_full_admin(user)
     check_can_manage_role(request, user, db_role)
     roles_repository.delete_role(db, role_id)
