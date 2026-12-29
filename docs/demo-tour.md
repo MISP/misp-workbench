@@ -36,19 +36,18 @@ investigation rather than a feature list.
 
 **Go to** `explore`. **Type** `185.220.101.42` and press Enter.
 
-**What they see:** a timeline histogram, and three tabs — **Events 0**,
-**Attributes 3**, **Correlations 6** — opened on **Attributes**, because that
-is the first tab with results.
+**What they see:** a timeline histogram, and the tabs — **Events 3**,
+**Attributes 3**, **Correlations 6** — opened on **Events**. Each event says
+why it matched: *1 matching attribute*, with the value.
 
 **Say:** every event, attribute, object, correlation and sighting is in one
 search index. This is Lucene syntax, not a fixed form: `type:"ip-src" AND
 tags.name:"tlp:clear"` works, and so does a bare value.
 
-Searching a bare indicator matches attributes rather than events — an event
-does not carry the value in its own fields — so the view lands on the tab that
-has something in it. Search `Cobalt Strike` instead and it opens on **Events**.
-Clicking a tab yourself always wins; the view only chooses when the tab you are
-on came back empty.
+An event does not carry the value in its own fields: it is found through the
+attributes it holds. Search `Cobalt Strike` instead and the events match by
+their titles (*event fields*). Clicking a tab yourself always wins; the view
+only chooses another when the tab you are on came back empty.
 
 **Also worth showing:** the date filter defaults to **Last 30 days**; the save
 icon beside the search box stores a query in **search history**.

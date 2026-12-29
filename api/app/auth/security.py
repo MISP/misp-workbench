@@ -72,6 +72,7 @@ def _authenticate_jwt(
     security_scopes: SecurityScopes,
     authenticate_value: str,
     credentials_exception: HTTPException,
+    request: Request,
 ):
     settings = get_settings()
     try:
@@ -100,6 +101,8 @@ def _authenticate_jwt(
         raise credentials_exception
 
     _check_scopes(token_data.scopes, security_scopes.scopes, authenticate_value)
+    # For app.auth.privileges.
+    request.state.credential_scopes = token_data.scopes
     return user
 
 
@@ -126,6 +129,8 @@ def _authenticate_api_key(
     role_scopes = list(user.role.scopes or [])
     _check_scopes(role_scopes, security_scopes.scopes, authenticate_value)
     _check_scopes(list(db_key.scopes or []), security_scopes.scopes, authenticate_value)
+    # For app.auth.privileges.
+    request.state.credential_scopes = list(db_key.scopes or [])
 
     # Audit + last_used bookkeeping share the same debounce so heavy clients
     # produce one row per key per minute, not per request. Both writes commit
@@ -211,7 +216,12 @@ def authenticate(
 
     if _looks_like_jwt(token):
         return _authenticate_jwt(
-            token, db, security_scopes, authenticate_value, credentials_exception
+            token,
+            db,
+            security_scopes,
+            authenticate_value,
+            credentials_exception,
+            request,
         )
 
     return _authenticate_api_key(

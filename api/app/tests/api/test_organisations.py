@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 
 class TestOrganisationsResource(ApiTester):
+    API_TESTER_ROLE_ID = 1
+
     @pytest.mark.parametrize("scopes", [["organisations:read"]])
     def test_get_organisations(
         self,
@@ -123,7 +125,7 @@ class TestOrganisationsResource(ApiTester):
         assert response.status_code == status.HTTP_200_OK
         assert data["name"] == "updated via API"
 
-    @pytest.mark.parametrize("scopes", [["organisations:delete"]])
+    @pytest.mark.parametrize("scopes", [["*"]])
     def test_delete_organisation(
         self,
         client: TestClient,

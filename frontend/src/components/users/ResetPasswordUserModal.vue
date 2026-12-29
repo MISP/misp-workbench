@@ -19,7 +19,7 @@ function onSubmit() {
       password.value = "";
       props.modal?.hide();
     })
-    .catch((error) => (status.error = error));
+    .catch((error) => (status.value.error = error));
 }
 </script>
 

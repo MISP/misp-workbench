@@ -20,16 +20,15 @@ const props = defineProps({
   },
 });
 
+// Roles are shared by every organisation: only a full admin changes them.
+const isFullAdmin = computed(() => scopes.value.includes("*"));
+
 const actions = computed(() => ({
   view:
     props.default_actions.view ??
     authHelper.hasScope(scopes.value, "roles:read"),
-  update:
-    props.default_actions.update ??
-    authHelper.hasScope(scopes.value, "roles:update"),
-  delete:
-    props.default_actions.delete ??
-    authHelper.hasScope(scopes.value, "roles:delete"),
+  update: props.default_actions.update ?? isFullAdmin.value,
+  delete: props.default_actions.delete ?? isFullAdmin.value,
 }));
 
 const deleteModal = ref(null);

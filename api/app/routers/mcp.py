@@ -317,11 +317,21 @@ def enrich_indicator_prompt(value: str, module: str) -> str:
 @mcp.tool(
     annotations={"readOnlyHint": True, "openWorldHint": False, "destructiveHint": False, "idempotentHint": True}
 )
-def search_events(query: str, page: int = 1, size: int = 10) -> dict:
+def search_events(
+    query: str, page: int = 1, size: int = 10, match_attributes: bool = True
+) -> dict:
     """Search threat intelligence events by keyword or OpenSearch query string.
 
     The default search field is "info" (event description/title).
     You can target specific fields using field:value syntax.
+
+    By default an event also matches when it holds an attribute (IOC) that
+    matches the query, so searching an IP, hash or domain returns the events
+    it appears in. Each result then has a "match" entry saying why it matched:
+    its own fields, and/or how many of its attributes matched with a few of
+    their values. Set match_attributes=false to search the events' own fields
+    only. "attribute_match.capped" true means the query matched attributes in
+    more events than are considered (attribute_match.cap): narrow it down.
 
     Known indexed fields:
       - info (str): event title/description — this is the default search field
@@ -353,14 +363,27 @@ def search_events(query: str, page: int = 1, size: int = 10) -> dict:
     size = min(size, 100)
     from_value = (page - 1) * size
     result = events_repository.search_events(
-        query=query, page=page, from_value=from_value, size=size
+        query=query,
+        page=page,
+        from_value=from_value,
+        size=size,
+        match_attributes=match_attributes,
     )
-    return {
+    results = []
+    for hit in result["results"]:
+        summary = _summarize_event_hit(hit["_source"])
+        if "match" in hit:
+            summary["match"] = hit["match"]
+        results.append(summary)
+    response = {
         "total": result["total"],
         "page": page,
         "size": size,
-        "results": [_summarize_event_hit(hit["_source"]) for hit in result["results"]],
+        "results": results,
     }
+    if result["attribute_match"]["enabled"]:
+        response["attribute_match"] = result["attribute_match"]
+    return response
 
 
 @mcp.tool(
