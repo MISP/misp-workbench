@@ -82,6 +82,10 @@ def require_test_environment():
 
 
 class ApiTester:
+    # The role of the user behind `auth_token` (User). A test that manages
+    # users, roles or organisations needs one that outranks them.
+    API_TESTER_ROLE_ID = 3
+
     @pytest.fixture(scope="class")
     def db(self):
         require_test_environment()
@@ -260,7 +264,7 @@ class ApiTester:
     ):
         api_tester_user = user_models.User(
             org_id=organisation_1.id,
-            role_id=3,
+            role_id=self.API_TESTER_ROLE_ID,
             email="api@tester.local",
             hashed_password="secret",
         )

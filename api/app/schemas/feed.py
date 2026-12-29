@@ -2,7 +2,8 @@ from typing import Optional
 from uuid import UUID
 
 from app.models.event import DistributionLevel
-from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.secret_mask import SECRET_MASK
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class FeedBase(BaseModel):
@@ -42,9 +43,22 @@ class Feed(FeedBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
 
+    @model_validator(mode="after")
+    def _mask_secrets(self):
+        # The names stay readable: they say how the feed authenticates.
+        if self.headers:
+            self.headers = {name: SECRET_MASK for name in self.headers}
+        return self
+
 
 class FeedCreate(FeedBase):
     pass
+
+
+class FeedConnectionTest(FeedCreate):
+    # The saved feed being edited, if any: its stored headers stand in for the
+    # masked ones, as long as its source is unchanged.
+    feed_id: Optional[int] = None
 
 
 class FeedUpdate(FeedBase):

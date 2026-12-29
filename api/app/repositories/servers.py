@@ -11,6 +11,7 @@ from app.repositories import sync as sync_repository
 from app.repositories import events as events_repository
 from app.repositories import sharing_groups as sharing_groups_repository
 from app.schemas import server as server_schemas
+from app.schemas.secret_mask import SECRET_MASK
 from app.services import ingest_runs, outbound
 from app.settings import Settings
 from fastapi import HTTPException, status
@@ -42,7 +43,36 @@ def get_server_by_id(db: Session, server_id: int):
     )
 
 
+# Everything that decides who can read the authkey in transit: where it goes,
+# and whether that host's certificate is verified.
+AUTHKEY_BINDING_FIELDS = ("url", "self_signed")
+
+
+def _keep_stored_authkey(db_server: server_models.Server, server_patch: dict) -> None:
+    """Keep the stored authkey when the client sent it back masked, or not at all.
+
+    Only while the connection settings stay the same: otherwise anyone allowed
+    to edit a server could point it at their own host and receive the key.
+    """
+    if server_patch.get("authkey") not in (None, "", SECRET_MASK):
+        return
+    server_patch.pop("authkey", None)
+    if any(
+        field in server_patch and server_patch[field] != getattr(db_server, field)
+        for field in AUTHKEY_BINDING_FIELDS
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="the connection settings changed: re-enter authkey to keep using it",
+        )
+
+
 def create_server(db: Session, server: server_schemas.ServerCreate):
+    if server.authkey == SECRET_MASK:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="authkey is masked: enter its value",
+        )
     db_server = server_models.Server(
         name=server.name,
         url=server.url,
@@ -627,6 +657,7 @@ def update_server(
         )
 
     server_patch = server.model_dump(exclude_unset=True)
+    _keep_stored_authkey(db_server, server_patch)
     trust_before = (db_server.score_modifier, db_server.score_cap)
     for key, value in server_patch.items():
         setattr(db_server, key, value)

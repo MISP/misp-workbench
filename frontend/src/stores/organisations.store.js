@@ -42,17 +42,16 @@ export const useOrganisationsStore = defineStore({
     },
     async update(organisation) {
       this.status = { updating: true };
-      fetchWrapper
+      // Errors reach the caller: swallowing them read as a successful save.
+      return await fetchWrapper
         .patch(`${baseUrl}/${organisation.id}`, organisation)
         .then((response) => (this.organisation = response))
-        .catch((error) => (this.error = error))
         .finally(() => (this.status = { updating: false }));
     },
     async delete(id) {
       this.status = { loading: true };
       return await fetchWrapper
         .delete(`${baseUrl}/${id}`)
-        .catch((error) => (this.status = { error }))
         .finally(() => (this.status = { loading: false }));
     },
   },

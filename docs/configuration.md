@@ -60,6 +60,25 @@ Set both variables explicitly if you need fixed credentials (e.g. existing token
 | `OAUTH2_ACCESS_TOKEN_EXPIRE_MINUTES` | `300` | Access token lifetime in minutes |
 | `OAUTH2_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime in days |
 
+## Roles
+
+A role is a list of scopes. Nobody can hand out, or take over, more than they
+hold themselves: creating, editing, deleting or resetting the password of a
+user, assigning, editing or deleting a role, and deleting an organisation
+(with its users) are refused with `403` when the role involved permits
+something the caller may not do. An API key is held to its own scopes as well
+as its owner's: one that manages users needs the scopes of the roles they have.
+
+Only a full admin (a role with the `*` scope) manages users and organisations
+other than their own. Every other role that has the scopes for it, such as the
+built-in **Org Admin**, sees and manages the users of its own organisation
+only, and cannot create organisations. Roles are shared by every organisation,
+so only a full admin edits or deletes them.
+
+This covers users, roles and organisations. Feeds, MISP servers, runtime
+settings and background tasks belong to the whole instance, and Org Admin
+manages those too.
+
 ## Storage
 
 | Variable | Default | Description |

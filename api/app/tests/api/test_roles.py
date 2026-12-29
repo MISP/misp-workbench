@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 
 class TestRolesResource(ApiTester):
+    API_TESTER_ROLE_ID = 1
 
     # GET /roles/scopes
 
@@ -93,7 +94,7 @@ class TestRolesResource(ApiTester):
 
     # PATCH /roles/{role_id}
 
-    @pytest.mark.parametrize("scopes", [["roles:update"]])
+    @pytest.mark.parametrize("scopes", [["*"]])
     def test_update_role(
         self,
         client: TestClient,
@@ -111,7 +112,7 @@ class TestRolesResource(ApiTester):
         assert data["id"] == role_10.id
         assert "feeds:read" in data["scopes"]
 
-    @pytest.mark.parametrize("scopes", [["roles:update"]])
+    @pytest.mark.parametrize("scopes", [["*"]])
     def test_update_role_name(
         self,
         client: TestClient,

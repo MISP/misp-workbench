@@ -39,26 +39,24 @@ export const useUsersStore = defineStore({
         .then((response) => (this.user = response))
         .finally(() => (this.status = { creating: false }));
     },
-    async update(organisation) {
+    async update(user) {
       this.status = { updating: true };
-      fetchWrapper
-        .patch(`${baseUrl}/${organisation.id}`, organisation)
-        .then((response) => (this.organisation = response))
-        .catch((error) => (this.error = error))
+      // Errors reach the caller: swallowing them read as a successful save.
+      return await fetchWrapper
+        .patch(`${baseUrl}/${user.id}`, user)
+        .then((response) => (this.user = response))
         .finally(() => (this.status = { updating: false }));
     },
     async resetPassword(id, password) {
       this.status = { loading: true };
       return await fetchWrapper
         .post(`${baseUrl}/${id}/reset-password`, { password })
-        .catch((error) => (this.status = { error }))
         .finally(() => (this.status = { loading: false }));
     },
     async delete(id) {
       this.status = { loading: true };
       return await fetchWrapper
         .delete(`${baseUrl}/${id}`)
-        .catch((error) => (this.status = { error }))
         .finally(() => (this.status = { loading: false }));
     },
   },

@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Literal, Optional
 
+from app.schemas.secret_mask import SECRET_MASK
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -22,10 +23,6 @@ SinkType = Literal[
     "elastic",
     "flowintel",
 ]
-
-# What secrets read back as. Sending it back unchanged on update keeps the
-# stored secret, so an edit form can round-trip a sink without knowing it.
-SECRET_MASK = "********"
 
 
 def _http_url(value: str) -> str:

@@ -1,6 +1,7 @@
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.secret_mask import SECRET_MASK
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ServerBase(BaseModel):
@@ -37,6 +38,12 @@ class ServerBase(BaseModel):
 class Server(ServerBase):
     id: int
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="after")
+    def _mask_secrets(self):
+        if self.authkey:
+            self.authkey = SECRET_MASK
+        return self
 
 
 class ServerCreate(ServerBase):
