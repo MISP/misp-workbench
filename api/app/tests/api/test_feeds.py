@@ -1311,3 +1311,34 @@ class TestFeedHeaders(ApiTester):
             response, download = run(**changes)
             assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
             download.assert_not_called()
+
+    @pytest.mark.parametrize("scopes", [["feeds:test-connection"]])
+    def test_local_connection_test_sends_nothing(
+        self, client: TestClient, feed_1: feed_models.Feed, auth_token: auth.Token
+    ):
+        """A local source is exempt from the binding check only because it is
+        read from storage: its url must never be requested."""
+        with (
+            patch("app.repositories.feeds._download") as download,
+            patch(
+                "app.repositories.feeds.get_attachment", return_value=b"{}"
+            ) as get_attachment,
+        ):
+            response = client.post(
+                "/feeds/misp/test-connection",
+                json={
+                    "feed_id": feed_1.id,
+                    "name": feed_1.name,
+                    "url": "https://attacker.example",
+                    "provider": "test",
+                    "source_format": "misp",
+                    "input_source": "local",
+                    "headers": self.MASKED,
+                    "rules": {},
+                },
+                headers={"Authorization": "Bearer " + auth_token},
+            )
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert self.SECRET not in response.text
+        get_attachment.assert_called_once_with("https://attacker.example/manifest.json")
+        download.assert_not_called()
