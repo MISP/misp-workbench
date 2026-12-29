@@ -32,6 +32,16 @@ MOCK_HISTOGRAM_RESPONSE = {
 }
 
 
+MOCK_ATTRIBUTE_MATCH_RESPONSE = {
+    "aggregations": {
+        "events": {
+            "buckets": [{"key": "e-1", "doc_count": 2}],
+            "sum_other_doc_count": 0,
+        }
+    }
+}
+
+
 def make_opensearch_mock(search_return=None):
     mock = MagicMock()
     mock.search.return_value = search_return or MOCK_HISTOGRAM_RESPONSE
@@ -869,7 +879,11 @@ class TestEventsResource(ApiTester):
     def test_get_events_histogram_with_query(
         self, client: TestClient, auth_token: auth.Token
     ):
-        mock_os = make_opensearch_mock(MOCK_HISTOGRAM_RESPONSE)
+        mock_os = MagicMock()
+        mock_os.search.side_effect = [
+            MOCK_ATTRIBUTE_MATCH_RESPONSE,
+            MOCK_HISTOGRAM_RESPONSE,
+        ]
         with patch(OPENSEARCH_PATCH, return_value=mock_os):
             response = client.get(
                 "/events/histogram",
@@ -878,11 +892,36 @@ class TestEventsResource(ApiTester):
             )
 
         assert response.status_code == status.HTTP_200_OK
-        call_body = mock_os.search.call_args.kwargs["body"]
+        # The attributes are searched first, for the events that hold a match.
+        attributes_call, events_call = mock_os.search.call_args_list
+        assert attributes_call.kwargs["index"] == "misp-attributes"
+        assert events_call.kwargs["index"] == "misp-events"
+        call_body = events_call.kwargs["body"]
         assert (
             call_body["aggs"]["events_over_time"]["date_histogram"]["calendar_interval"]
             == "1d"
         )
+        should = call_body["query"]["bool"]["should"]
+        assert should[0]["query_string"]["query"] == "malware"
+        assert should[1]["constant_score"]["filter"]["terms"]["uuid.keyword"] == [
+            "e-1"
+        ]
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_get_events_histogram_without_attribute_match(
+        self, client: TestClient, auth_token: auth.Token
+    ):
+        mock_os = make_opensearch_mock(MOCK_HISTOGRAM_RESPONSE)
+        with patch(OPENSEARCH_PATCH, return_value=mock_os):
+            response = client.get(
+                "/events/histogram",
+                params={"query": "malware", "match_attributes": False},
+                headers={"Authorization": "Bearer " + auth_token},
+            )
+
+        assert response.status_code == status.HTTP_200_OK
+        mock_os.search.assert_called_once()
+        call_body = mock_os.search.call_args.kwargs["body"]
         assert call_body["query"]["bool"]["must"]["query_string"]["query"] == "malware"
 
     @pytest.mark.parametrize("scopes", [["events:read"]])
@@ -943,3 +982,196 @@ class TestDeleteEventContents(ApiTester):
         assert get_redis_client().sismember(
             indicators_repository.DIRTY_EVENTS_KEY, str(event_1.uuid)
         )
+
+
+class TestSearchEventsByAttributes(ApiTester):
+    """
+    Searching events also finds the events that hold a matching attribute
+    (#456), and says why each one matched.
+    """
+
+    IP = "185.220.101.42"
+
+    @pytest.fixture(scope="class")
+    def dataset(
+        self,
+        db: Session,
+        organisation_1: organisation_models.Organisation,
+        user_1: user_models.User,
+    ):
+        from datetime import datetime
+        from uuid import UUID
+
+        from app.repositories import attributes as attributes_repository
+        from app.repositories import events as events_repository
+        from app.schemas import attribute as attribute_schemas
+        from app.schemas import event as event_schemas
+        from app.services.opensearch import get_opensearch_client
+
+        def event(uuid, info):
+            return events_repository.create_event(
+                db=db,
+                event=event_schemas.EventCreate(
+                    info=info,
+                    user_id=user_1.id,
+                    orgc_id=1,
+                    org_id=organisation_1.id,
+                    date=datetime(2020, 1, 1),
+                    uuid=UUID(uuid),
+                    timestamp=1577836800,
+                ),
+            )
+
+        def attribute(event_uuid, value, type="ip-dst", deleted=False):
+            attributes_repository.create_attribute(
+                db,
+                attribute_schemas.AttributeCreate(
+                    category="Network activity",
+                    type=type,
+                    value=value,
+                    event_uuid=event_uuid,
+                    deleted=deleted,
+                    to_ids=False,
+                    disable_correlation=False,
+                ),
+            )
+
+        events = {
+            "one_ip": event("0a560000-0000-4000-8000-000000000001", "first report"),
+            "two_ips": event("0a560000-0000-4000-8000-000000000002", "second report"),
+            "title_only": event(
+                "0a560000-0000-4000-8000-000000000003", "nightjar operation"
+            ),
+            "both": event(
+                "0a560000-0000-4000-8000-000000000004", "kestrelwing report"
+            ),
+            "deleted_attribute": event(
+                "0a560000-0000-4000-8000-000000000005", "third report"
+            ),
+            "deleted_event": event(
+                "0a560000-0000-4000-8000-000000000006", "fourth report"
+            ),
+        }
+        attribute(events["one_ip"].uuid, self.IP)
+        attribute(events["two_ips"].uuid, self.IP)
+        attribute(events["two_ips"].uuid, self.IP, type="ip-src")
+        attribute(events["both"].uuid, "kestrelwing", type="text")
+        attribute(events["deleted_attribute"].uuid, self.IP, deleted=True)
+        attribute(events["deleted_event"].uuid, self.IP)
+
+        os_client = get_opensearch_client()
+        os_client.update(
+            index="misp-events",
+            id=str(events["deleted_event"].uuid),
+            body={"doc": {"deleted": True}},
+        )
+        os_client.indices.refresh(index="misp-events,misp-attributes")
+        yield {name: str(e.uuid) for name, e in events.items()}
+
+    def search(self, client, auth_token, **params):
+        response = client.get(
+            "/events/search",
+            params={"size": 100, **params},
+            headers={"Authorization": "Bearer " + auth_token},
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+        data = response.json()
+        return data, {hit["_source"]["uuid"]: hit for hit in data["results"]}
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_value_only_in_attributes(self, client, auth_token, dataset):
+        data, hits = self.search(client, auth_token, query=self.IP)
+
+        # Neither the event whose only match is deleted, nor the deleted event.
+        assert set(hits) == {dataset["one_ip"], dataset["two_ips"]}
+        assert data["total"] == 2
+        assert data["attribute_match"]["enabled"] is True
+        assert data["attribute_match"]["capped"] is False
+
+        two = hits[dataset["two_ips"]]["match"]
+        assert two["event_fields"] is False
+        assert two["attribute_count"] == 2
+        assert {a["value"] for a in two["attribute_values"]} == {self.IP}
+        assert hits[dataset["one_ip"]]["match"]["attribute_count"] == 1
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_more_matching_attributes_rank_higher(self, client, auth_token, dataset):
+        data, _ = self.search(client, auth_token, query=self.IP, sort_by="_score")
+
+        assert [hit["_source"]["uuid"] for hit in data["results"]] == [
+            dataset["two_ips"],
+            dataset["one_ip"],
+        ]
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_term_only_in_event_title(self, client, auth_token, dataset):
+        _, hits = self.search(client, auth_token, query="nightjar")
+
+        assert set(hits) == {dataset["title_only"]}
+        assert hits[dataset["title_only"]]["match"] == {
+            "event_fields": True,
+            "attribute_count": 0,
+            "attribute_values": [],
+        }
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_term_in_title_and_attributes(self, client, auth_token, dataset):
+        _, hits = self.search(client, auth_token, query="kestrelwing")
+
+        assert set(hits) == {dataset["both"]}
+        match = hits[dataset["both"]]["match"]
+        assert match["event_fields"] is True
+        assert match["attribute_count"] == 1
+        assert match["attribute_values"] == [{"value": "kestrelwing", "type": "text"}]
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_include_deleted(self, client, auth_token, dataset):
+        _, hits = self.search(client, auth_token, query=self.IP, include_deleted=True)
+
+        assert set(hits) == {
+            dataset["one_ip"],
+            dataset["two_ips"],
+            dataset["deleted_attribute"],
+            dataset["deleted_event"],
+        }
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_opt_out_searches_event_fields_only(self, client, auth_token, dataset):
+        data, hits = self.search(
+            client, auth_token, query=self.IP, match_attributes=False
+        )
+
+        assert hits == {}
+        assert data["attribute_match"]["enabled"] is False
+        _, hits = self.search(
+            client, auth_token, query="nightjar", match_attributes=False
+        )
+        assert set(hits) == {dataset["title_only"]}
+        assert "match" not in hits[dataset["title_only"]]
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_broad_query_is_capped(self, client, auth_token, dataset):
+        from app.repositories import events as events_repository
+
+        with patch.object(events_repository, "ATTRIBUTE_MATCH_EVENT_CAP", 1):
+            data, hits = self.search(client, auth_token, query=self.IP)
+
+        # Only the event with the most matching attributes is brought in.
+        assert set(hits) == {dataset["two_ips"]}
+        assert data["attribute_match"] == {
+            "enabled": True,
+            "events": 1,
+            "capped": True,
+            "cap": 1,
+        }
+
+    @pytest.mark.parametrize("scopes", [["events:read"]])
+    def test_histogram_agrees_with_list(self, client, auth_token, dataset):
+        response = client.get(
+            "/events/histogram",
+            params={"query": self.IP, "interval": "1M"},
+            headers={"Authorization": "Bearer " + auth_token},
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert sum(b["doc_count"] for b in response.json()["buckets"]) == 2
