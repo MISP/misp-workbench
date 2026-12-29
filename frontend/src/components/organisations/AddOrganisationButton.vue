@@ -2,14 +2,12 @@
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { useAuthStore } from "@/stores";
-import { authHelper } from "@/helpers";
 
 const authStore = useAuthStore();
 const { scopes } = storeToRefs(authStore);
 
-const canCreate = computed(() =>
-  authHelper.hasScope(scopes.value, "organisations:create"),
-);
+// Only a full admin acts outside their own organisation.
+const canCreate = computed(() => scopes.value.includes("*"));
 </script>
 
 <style></style>
