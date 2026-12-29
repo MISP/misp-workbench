@@ -43,7 +43,10 @@ MAX_DOWNLOAD_BYTES = MAX_UPLOAD_BYTES
 
 def _download(url: str, headers: dict) -> requests.Response:
     """A feed URL, fetched within the outbound rules (allowed hosts, no
-    loopback or cloud metadata addresses, redirects checked hop by hop)."""
+    loopback or cloud metadata addresses, redirects checked hop by hop).
+
+    Report a failed response by its status only, never its body: a server may
+    echo the credentials it was sent."""
     try:
         return outbound.get(
             url,
@@ -57,18 +60,6 @@ def _download(url: str, headers: dict) -> requests.Response:
         raise ValueError(
             "a header of the feed is invalid: check it for spaces or line breaks"
         ) from None
-
-
-def _error_body(response, headers: dict | None) -> str:
-    """The body of a failed response, without the header values it may echo."""
-    text = response.text
-    for name, value in (headers or {}).items():
-        if name == "User-Agent" or not isinstance(value, str) or not value.strip():
-            continue
-        # The whole value, then the credential alone ("Bearer <token>").
-        for secret in (value, value.split()[-1]):
-            text = text.replace(secret, SECRET_MASK)
-    return text
 
 
 def get_feeds(db: Session, skip: int = 0, limit: int = 100):
@@ -374,14 +365,13 @@ def fetch_feed_event_by_uuid(feed, event_uuid):
         return get_local_misp_event(feed.url, event_uuid)
 
     url = f"{feed.url}/{event_uuid}.json"
-    headers = build_feed_headers(feed)
-    response = _download(url, headers)
+    response = _download(url, build_feed_headers(feed))
     if response.status_code == 200:
         return response.json()
     else:
         raise HTTPException(
             status_code=response.status_code,
-            detail=f"Failed to fetch event {event_uuid}: {_error_body(response, headers)}",
+            detail=f"Failed to fetch event {event_uuid}: HTTP {response.status_code}",
         )
 
 
@@ -649,7 +639,7 @@ def explore_misp_feed(db: Session, feed_id: int, page: int = 0, limit: int = 20)
     if req.status_code != 200:
         raise HTTPException(
             status_code=req.status_code,
-            detail=f"Failed to fetch feed manifest: {_error_body(req, feed.headers)}",
+            detail=f"Failed to fetch feed manifest: HTTP {req.status_code}",
         )
 
     manifest = req.json()
@@ -829,7 +819,7 @@ def test_misp_feed_connection(db: Session, feed: feed_schemas.FeedConnectionTest
         else:
             raise HTTPException(
                 status_code=response.status_code,
-                detail=f"Failed to connect to feed: {_error_body(response, feed.headers)}",
+                detail=f"Failed to connect to feed: HTTP {response.status_code}",
             )
     except Exception as e:
         raise HTTPException(
@@ -1089,7 +1079,7 @@ def fetch_csv_content_from_network(url: str, extra_headers: dict = None) -> list
         else:
             raise HTTPException(
                 status_code=response.status_code,
-                detail=f"Failed to fetch CSV feed: {_error_body(response, headers)}",
+                detail=f"Failed to fetch CSV feed: HTTP {response.status_code}",
             )
     except Exception as e:
         raise HTTPException(
@@ -1237,7 +1227,7 @@ def fetch_json_content_from_network(url: str, extra_headers: dict = None) -> str
         else:
             raise HTTPException(
                 status_code=response.status_code,
-                detail=f"Failed to fetch JSON feed: {_error_body(response, headers)}",
+                detail=f"Failed to fetch JSON feed: HTTP {response.status_code}",
             )
     except HTTPException:
         raise

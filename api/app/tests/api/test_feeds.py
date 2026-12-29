@@ -1416,5 +1416,32 @@ class TestFeedHeaders(ApiTester):
                 )
                 with pytest.raises(HTTPException) as echoed:
                     fetch("https://feed.example/", self.STORED)
-            assert "denied" in echoed.value.detail
+            assert "HTTP 403" in echoed.value.detail
+            assert "denied" not in echoed.value.detail
             assert "s3cr3t" not in echoed.value.detail
+
+    def test_misp_errors_never_quote_the_response(self, feed_1: feed_models.Feed):
+        def test_connection():
+            feeds_repository.test_misp_feed_connection(
+                None,
+                feed_schemas.FeedConnectionTest(
+                    name="probe",
+                    url="https://feed.example",
+                    provider="test",
+                    source_format="misp",
+                    input_source="network",
+                    headers=self.STORED,
+                ),
+            )
+
+        for call in (
+            test_connection,
+            lambda: feeds_repository.fetch_feed_event_by_uuid(feed_1, "some-uuid"),
+        ):
+            with patch("app.repositories.feeds._download") as download:
+                download.return_value.status_code = 403
+                download.return_value.text = f"denied: {self.SECRET}"
+                with pytest.raises(HTTPException) as error:
+                    call()
+            assert "HTTP 403" in error.value.detail
+            assert "denied" not in error.value.detail
