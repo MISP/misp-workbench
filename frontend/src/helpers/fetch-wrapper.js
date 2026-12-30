@@ -1,8 +1,14 @@
 import {
   useAuthStore,
   useServiceStatusStore,
+  useToastsStore,
   OPENSEARCH_UNAVAILABLE,
 } from "@/stores";
+
+// The `code` the API puts on a 500 for an error it didn't expect.
+const INTERNAL_SERVER_ERROR = "internal_server_error";
+export const INTERNAL_SERVER_ERROR_MESSAGE =
+  "Something went wrong on the server. Try again, and if it keeps happening ask an administrator to check the API logs.";
 
 const baseUrl = `${import.meta.env.VITE_API_URL}`;
 
@@ -51,12 +57,33 @@ function postFormData(url, body) {
   );
 }
 
-function downloadAttachment(url) {
+async function downloadAttachment(url) {
   const requestOptions = {
     method: "GET",
     headers: authHeader(url),
   };
-  return fetch(url, requestOptions);
+  const response = await fetch(url, requestOptions);
+  if (response.status === 500) {
+    // Callers read the body themselves, so look at a copy.
+    const data = await response
+      .clone()
+      .json()
+      .catch(() => null);
+    reportServerError(response, data);
+  }
+  return response;
+}
+
+/**
+ * Tells the user about an unexpected server error, whatever the page does with
+ * the rejection: many stores only record it. Returns whether it was one.
+ */
+function reportServerError(response, data) {
+  if (response.status !== 500 || data?.code !== INTERNAL_SERVER_ERROR) {
+    return false;
+  }
+  useToastsStore().push(INTERNAL_SERVER_ERROR_MESSAGE, "error");
+  return true;
 }
 
 function authenticate() {
@@ -131,6 +158,10 @@ async function handleResponse(response, originalRequest) {
 
     if (response.status === 503 && data?.code === OPENSEARCH_UNAVAILABLE) {
       useServiceStatusStore().markOpensearchDown();
+    }
+
+    if (reportServerError(response, data)) {
+      return Promise.reject(INTERNAL_SERVER_ERROR_MESSAGE);
     }
 
     const error = (data && data.detail) || response.statusText;

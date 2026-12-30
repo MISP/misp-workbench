@@ -80,7 +80,11 @@ export const useExportsStore = defineStore({
         `${baseUrl}/${exportItem.id}/download`,
       );
       if (!response.ok) {
-        throw new Error("Export is not ready for download");
+        throw new Error(
+          response.status === 500
+            ? "Download failed."
+            : "Export is not ready for download",
+        );
       }
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
