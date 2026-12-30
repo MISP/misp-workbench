@@ -13,6 +13,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Optional, Union
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.utils import role_has_scope
@@ -65,7 +66,9 @@ class SendResult:
 
 
 def _require_scope(db: Session, user_id: int) -> None:
-    user = db.query(user_models.User).filter(user_models.User.id == user_id).first()
+    user = db.scalars(
+        select(user_models.User).where(user_models.User.id == user_id).limit(1)
+    ).first()
     if user is None or user.disabled:
         raise SinkSendPermissionDenied("owner not found or disabled")
     if not role_has_scope(list(user.role.scopes or []), SEND_SCOPE):
@@ -84,11 +87,15 @@ def visible_sinks(db: Session, user_id: int) -> list[dict]:
 
 
 def _resolve_sink(db: Session, sink: Union[int, str]) -> sink_models.Sink:
-    query = db.query(sink_models.Sink)
+    query = select(sink_models.Sink)
     if isinstance(sink, int) or (isinstance(sink, str) and sink.isdigit()):
-        found = query.filter(sink_models.Sink.id == int(sink)).first()
+        found = db.scalars(
+            query.where(sink_models.Sink.id == int(sink)).limit(1)
+        ).first()
     else:
-        found = query.filter(sink_models.Sink.name == str(sink)).first()
+        found = db.scalars(
+            query.where(sink_models.Sink.name == str(sink)).limit(1)
+        ).first()
     if found is None:
         raise SinkSendError(f"no sink {sink!r}")
     if not found.enabled:

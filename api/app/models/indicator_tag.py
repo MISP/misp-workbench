@@ -1,15 +1,13 @@
-from sqlalchemy import (
-    Column,
-    DateTime,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    UniqueConstraint,
-)
-from sqlalchemy.orm import relationship
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 
 class IndicatorTag(Base):
@@ -29,14 +27,14 @@ class IndicatorTag(Base):
         UniqueConstraint("indicator_uuid", "name", name="uq_indicator_tags_name"),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
-    indicator_uuid = Column(String(36), nullable=False, index=True)
-    type = Column(String(128), nullable=False)
-    value = Column(Text, nullable=False)
-    name = Column(String(255), nullable=False, index=True)
-    user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    indicator_uuid: Mapped[str] = mapped_column(String(36), index=True)
+    type: Mapped[str] = mapped_column(String(128))
+    value: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
-    created_at = Column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
-    user = relationship("User", foreign_keys=[user_id])
+    user: Mapped["User | None"] = relationship(foreign_keys=[user_id])

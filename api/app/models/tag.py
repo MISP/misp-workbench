@@ -1,23 +1,25 @@
+from sqlalchemy import ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column
+
 from app.database import Base
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String
 
 
 class Tag(Base):
     __tablename__ = "tags"
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    colour = Column(String, nullable=False)
-    exportable = Column(Boolean, nullable=False, default=False)
-    org_id = Column(Integer, ForeignKey("organisations.id"), nullable=True)
-    user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    name: Mapped[str]
+    colour: Mapped[str]
+    exportable: Mapped[bool] = mapped_column(default=False)
+    org_id: Mapped[int | None] = mapped_column(ForeignKey("organisations.id"))
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
     )
-    hide_tag = Column(Boolean, nullable=False, default=False)
-    numerical_value = Column(Integer)
-    is_galaxy = Column(Boolean, nullable=False, default=False)
-    is_custom_galaxy = Column(Boolean, nullable=False, default=False)
-    local_only = Column(Boolean, nullable=False, default=False)
+    hide_tag: Mapped[bool] = mapped_column(default=False)
+    numerical_value: Mapped[int | None]
+    is_galaxy: Mapped[bool] = mapped_column(default=False)
+    is_custom_galaxy: Mapped[bool] = mapped_column(default=False)
+    local_only: Mapped[bool] = mapped_column(default=False)
 
     def to_misp_format(self):
         """Convert the Tag to a MISP-compatible dictionary representation."""

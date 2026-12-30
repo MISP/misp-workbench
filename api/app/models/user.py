@@ -1,25 +1,37 @@
+from typing import TYPE_CHECKING
+
+from pymisp import MISPEvent
+from sqlalchemy import ForeignKey
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.auth.utils import role_has_scope
 from app.database import Base
-from pymisp import MISPEvent
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String
-from sqlalchemy.orm import backref, relationship
+
+if TYPE_CHECKING:
+    from app.models.api_key import ApiKey
+    from app.models.organisation import Organisation
+    from app.models.role import Role
+    from app.models.user_setting import UserSetting
 
 
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
-    org_id = Column(Integer, ForeignKey("organisations.id"), index=True, nullable=False)
-    role_id = Column(Integer, ForeignKey("roles.id"), nullable=False)
-    email = Column(String, unique=True, index=True)
-    hashed_password = Column(String)
-    disabled = Column(Boolean, default=False)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organisations.id"), index=True)
+    role_id: Mapped[int] = mapped_column(ForeignKey("roles.id"))
+    email: Mapped[str | None] = mapped_column(unique=True, index=True)
+    hashed_password: Mapped[str | None]
+    disabled: Mapped[bool | None] = mapped_column(default=False)
 
-    role = relationship("Role")
-    organisation = relationship(
-        "Organisation", backref=backref("users", cascade="all, delete-orphan")
+    role: Mapped["Role"] = relationship()
+    organisation: Mapped["Organisation"] = relationship(back_populates="users")
+    settings: Mapped[list["UserSetting"]] = relationship(
+        back_populates="user", passive_deletes=True
     )
-    settings = relationship("UserSetting", back_populates="user", passive_deletes=True)
+    api_keys: Mapped[list["ApiKey"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
     def can_create_pulled_event(self, event: MISPEvent) -> bool:
         """
@@ -42,6 +54,3 @@ class User(Base):
 
     def can_publish_event(self) -> bool:
         return role_has_scope(self.role.scopes, "events:publish")
-
-
-from app.models.user_setting import UserSetting

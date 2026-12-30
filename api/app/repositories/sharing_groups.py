@@ -13,27 +13,40 @@ from app.schemas import sharing_groups as sharing_groups_schemas
 from app.settings import get_settings
 from fastapi import HTTPException, status
 from pymisp import MISPSharingGroup
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
 
 def get_sharing_groups(db: Session, skip: int = 0, limit: int = 100):
-    return db.query(sharing_groups_models.SharingGroup).offset(skip).limit(limit).all()
+    return (
+        db.scalars(select(sharing_groups_models.SharingGroup).offset(skip).limit(limit))
+        .unique()
+        .all()
+    )
 
 
 def get_sharing_group_by_id(db: Session, sharing_group_id: int):
     return (
-        db.query(sharing_groups_models.SharingGroup)
-        .filter(sharing_groups_models.SharingGroup.id == sharing_group_id)
+        db.scalars(
+            select(sharing_groups_models.SharingGroup)
+            .where(sharing_groups_models.SharingGroup.id == sharing_group_id)
+            .limit(1)
+        )
+        .unique()
         .first()
     )
 
 
 def get_sharing_group_by_uuid(db: Session, sharing_group_uuid: uuid.UUID):
     return (
-        db.query(sharing_groups_models.SharingGroup)
-        .filter(sharing_groups_models.SharingGroup.uuid == sharing_group_uuid)
+        db.scalars(
+            select(sharing_groups_models.SharingGroup)
+            .where(sharing_groups_models.SharingGroup.uuid == sharing_group_uuid)
+            .limit(1)
+        )
+        .unique()
         .first()
     )
 
@@ -136,14 +149,14 @@ def delete_sharing_group(db: Session, sharing_group_id: int) -> None:
 def server_is_authorised(db: Session, sharing_group_id: int):
     # see: app/Model/SharingGroup.php::checkIfAuthorisedServer
     if (
-        db.query(sharing_groups_models.SharingGroupServer)
-        .filter(
-            sharing_groups_models.SharingGroupServer.sharing_group_id
-            == sharing_group_id
-            and sharing_groups_models.SharingGroupServer.all_orgs is True
-            and sharing_groups_models.SharingGroupServer.server_id == 0
-        )
-        .one_or_none()
+        db.scalars(
+            select(sharing_groups_models.SharingGroupServer).where(
+                sharing_groups_models.SharingGroupServer.sharing_group_id
+                == sharing_group_id
+                and sharing_groups_models.SharingGroupServer.all_orgs is True
+                and sharing_groups_models.SharingGroupServer.server_id == 0
+            )
+        ).one_or_none()
         is not None
     ):  # TODO: check if this is correct
         return True
@@ -155,13 +168,13 @@ def server_is_authorised(db: Session, sharing_group_id: int):
 def organisation_is_authorised(db: Session, sharing_group_id: int, org_id: int):
     # see: app/Model/SharingGroup.php::checkIfAuthorisedOrg
     if (
-        db.query(sharing_groups_models.SharingGroupOrganisation)
-        .filter(
-            sharing_groups_models.SharingGroupOrganisation.sharing_group_id
-            == sharing_group_id
-            and sharing_groups_models.SharingGroupOrganisation.org_id == org_id
-        )
-        .one_or_none()
+        db.scalars(
+            select(sharing_groups_models.SharingGroupOrganisation).where(
+                sharing_groups_models.SharingGroupOrganisation.sharing_group_id
+                == sharing_group_id
+                and sharing_groups_models.SharingGroupOrganisation.org_id == org_id
+            )
+        ).one_or_none()
         is not None
     ):
         return True
@@ -224,12 +237,14 @@ def is_authorised_to_extend(
         return True
 
     return (
-        db.query(sharing_groups_models.SharingGroup)
-        .filter(
-            sharing_groups_models.SharingGroup.id == sharing_group_id
-            and sharing_groups_models.SharingGroup.org_id == user.org_id
-            and sharing_groups_models.SharingGroup.extend is True
+        db.scalars(
+            select(sharing_groups_models.SharingGroup).where(
+                sharing_groups_models.SharingGroup.id == sharing_group_id
+                and sharing_groups_models.SharingGroup.org_id == user.org_id
+                and sharing_groups_models.SharingGroup.extend is True
+            )
         )
+        .unique()
         .one_or_none()
         is not None
     )

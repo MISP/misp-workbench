@@ -21,6 +21,7 @@ from typing import Any, Optional
 import jmespath
 from jmespath import exceptions as jmespath_exceptions
 from jmespath import functions as jmespath_functions
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models import alert_receiver as alert_receiver_models
@@ -604,10 +605,10 @@ def sees_all(user) -> bool:
 
 
 def visible(db: Session, user) -> list:
-    query = db.query(alert_receiver_models.AlertReceiver)
+    query = select(alert_receiver_models.AlertReceiver)
     if not sees_all(user):
-        query = query.filter(alert_receiver_models.AlertReceiver.org_id == user.org_id)
-    return query.order_by(alert_receiver_models.AlertReceiver.name).all()
+        query = query.where(alert_receiver_models.AlertReceiver.org_id == user.org_id)
+    return db.scalars(query.order_by(alert_receiver_models.AlertReceiver.name)).all()
 
 
 def get_receiver(db: Session, user, receiver_id: int):
@@ -697,11 +698,11 @@ def rotate_token(db: Session, receiver) -> str:
 def find_by_token(db: Session, value: str):
     if not value.startswith(TOKEN_PREFIX) or len(value) > 128:
         return None
-    return (
-        db.query(alert_receiver_models.AlertReceiver)
-        .filter(alert_receiver_models.AlertReceiver.token_hash == hash_token(value))
-        .first()
-    )
+    return db.scalars(
+        select(alert_receiver_models.AlertReceiver)
+        .where(alert_receiver_models.AlertReceiver.token_hash == hash_token(value))
+        .limit(1)
+    ).first()
 
 
 def refused(receiver, ip: Optional[str]) -> Optional[str]:
@@ -747,8 +748,11 @@ def rate_limited(receiver, now: Optional[float] = None) -> Optional[int]:
 def _counters(db: Session, receiver, **values) -> None:
     """Counters updated in SQL, so concurrent requests all count."""
     model = alert_receiver_models.AlertReceiver
-    db.query(model).filter(model.id == receiver.id).update(
-        values, synchronize_session=False
+    db.execute(
+        update(model)
+        .where(model.id == receiver.id)
+        .values(values)
+        .execution_options(synchronize_session=False)
     )
 
 

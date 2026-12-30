@@ -24,6 +24,7 @@ from fastapi import HTTPException, status, Query
 from fastapi_pagination import Page, Params
 from opensearchpy.exceptions import NotFoundError
 from pymisp import MISPEvent, MISPOrganisation
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -538,7 +539,9 @@ def create_event(
     now = int(time.time())
     ts = event.timestamp or now
 
-    org = db.query(org_models.Organisation).filter_by(id=event.org_id).first()
+    org = db.scalars(
+        select(org_models.Organisation).filter_by(id=event.org_id).limit(1)
+    ).first()
     org_dict = org_schemas.Organisation.model_validate(org).model_dump(mode="json") if org else None
 
     event_doc = {

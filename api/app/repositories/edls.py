@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterator, Optional
 from urllib.parse import unquote, urlsplit
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import edl as edl_models
@@ -292,10 +293,10 @@ def sees_all(user) -> bool:
 
 
 def visible(db: Session, user) -> list:
-    query = db.query(edl_models.Edl)
+    query = select(edl_models.Edl)
     if not sees_all(user):
-        query = query.filter(edl_models.Edl.org_id == user.org_id)
-    return query.order_by(edl_models.Edl.name).all()
+        query = query.where(edl_models.Edl.org_id == user.org_id)
+    return db.scalars(query.order_by(edl_models.Edl.name)).all()
 
 
 def get_edl(db: Session, user, edl_id: int):
@@ -323,8 +324,10 @@ def _aware(value: datetime) -> datetime:
 def active_tokens(db: Session, edl_ids: list[int]) -> dict[int, int]:
     counts: dict[int, int] = {}
     now = _now()
-    for token in db.query(edl_models.EdlToken).filter(
-        edl_models.EdlToken.edl_id.in_(edl_ids or [-1])
+    for token in db.scalars(
+        select(edl_models.EdlToken).where(
+            edl_models.EdlToken.edl_id.in_(edl_ids or [-1])
+        )
     ):
         if active(token, now):
             counts[token.edl_id] = counts.get(token.edl_id, 0) + 1
@@ -383,12 +386,11 @@ def delete_edl(db: Session, edl) -> None:
 
 
 def using_profile(db: Session, profile_id: int) -> list:
-    return (
-        db.query(edl_models.Edl)
-        .filter(edl_models.Edl.profile_id == profile_id)
+    return db.scalars(
+        select(edl_models.Edl)
+        .where(edl_models.Edl.profile_id == profile_id)
         .order_by(edl_models.Edl.name)
-        .all()
-    )
+    ).all()
 
 
 # ── Building ──────────────────────────────────────────────────────────────
@@ -489,7 +491,9 @@ def due(db: Session, now: Optional[datetime] = None) -> list:
     now = now or _now()
     return [
         edl
-        for edl in db.query(edl_models.Edl).filter(edl_models.Edl.enabled.is_(True))
+        for edl in db.scalars(
+            select(edl_models.Edl).where(edl_models.Edl.enabled.is_(True))
+        )
         if edl.built_at is None
         or _aware(edl.built_at) + timedelta(minutes=edl.refresh_minutes) <= now
     ]
@@ -562,12 +566,11 @@ def create_token(db: Session, edl, data: edl_schemas.EdlTokenCreate, user):
 
 
 def tokens_of(db: Session, edl) -> list:
-    return (
-        db.query(edl_models.EdlToken)
-        .filter(edl_models.EdlToken.edl_id == edl.id)
+    return db.scalars(
+        select(edl_models.EdlToken)
+        .where(edl_models.EdlToken.edl_id == edl.id)
         .order_by(edl_models.EdlToken.created_at.desc())
-        .all()
-    )
+    ).all()
 
 
 def get_token(db: Session, edl, token_id: int):
@@ -586,11 +589,11 @@ def find_token(db: Session, value: str):
     """The token row for a presented token, or None."""
     if not value.startswith(TOKEN_PREFIX) or len(value) > 128:
         return None
-    return (
-        db.query(edl_models.EdlToken)
-        .filter(edl_models.EdlToken.token_hash == hash_token(value))
-        .first()
-    )
+    return db.scalars(
+        select(edl_models.EdlToken)
+        .where(edl_models.EdlToken.token_hash == hash_token(value))
+        .limit(1)
+    ).first()
 
 
 def refused(token, ip: Optional[str], now: Optional[datetime] = None) -> Optional[str]:

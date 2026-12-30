@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from typing import Iterable, Optional, Union
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import detection_profile as profile_models
@@ -61,11 +62,11 @@ class ProfileNotFound(Exception):
 
 
 def get_profiles(db: Session) -> list[profile_models.DetectionProfile]:
-    return (
-        db.query(profile_models.DetectionProfile)
-        .order_by(profile_models.DetectionProfile.name)
-        .all()
-    )
+    return db.scalars(
+        select(profile_models.DetectionProfile).order_by(
+            profile_models.DetectionProfile.name
+        )
+    ).all()
 
 
 def get_profile(db: Session, profile_id: int):
@@ -76,11 +77,15 @@ def resolve(db: Session, ref: Union[int, str, None]):
     """A profile by id or name; None for no reference, 404 for a bad one."""
     if ref in (None, ""):
         return None
-    query = db.query(profile_models.DetectionProfile)
+    query = select(profile_models.DetectionProfile)
     if isinstance(ref, int) or str(ref).isdigit():
-        found = query.filter(profile_models.DetectionProfile.id == int(ref)).first()
+        found = db.scalars(
+            query.where(profile_models.DetectionProfile.id == int(ref)).limit(1)
+        ).first()
     else:
-        found = query.filter(profile_models.DetectionProfile.name == str(ref)).first()
+        found = db.scalars(
+            query.where(profile_models.DetectionProfile.name == str(ref)).limit(1)
+        ).first()
     if found is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -155,13 +160,15 @@ def users_of(db: Session, profile_id: int) -> list[str]:
 
     names = [
         f"export {e.name!r}"
-        for e in db.query(export_models.Export).filter(
-            export_models.Export.profile_id == profile_id
+        for e in db.scalars(
+            select(export_models.Export).where(
+                export_models.Export.profile_id == profile_id
+            )
         )
     ]
     names += [
         f"sink {s.name!r}"
-        for s in db.query(sink_models.Sink).all()
+        for s in db.scalars(select(sink_models.Sink)).all()
         if (s.filters or {}).get("profile_id") == profile_id
     ]
     from app.repositories import edls
@@ -219,9 +226,11 @@ def auto_approve_rules() -> list[profile_schemas.ProfileRules]:
     with SessionLocal() as db:
         return [
             _rules(p.rules)
-            for p in db.query(profile_models.DetectionProfile)
-            .filter(profile_models.DetectionProfile.auto_approve.is_(True))
-            .order_by(profile_models.DetectionProfile.id)
+            for p in db.scalars(
+                select(profile_models.DetectionProfile)
+                .where(profile_models.DetectionProfile.auto_approve.is_(True))
+                .order_by(profile_models.DetectionProfile.id)
+            )
         ]
 
 

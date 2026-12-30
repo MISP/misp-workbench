@@ -1,13 +1,17 @@
+from datetime import datetime
+
+from sqlalchemy import JSON
+from sqlalchemy.orm import Mapped, mapped_column
+
 from app.database import Base
-from sqlalchemy import JSON, Boolean, Column, DateTime, Integer, String
 
 
 class ModuleSettings(Base):
     __tablename__ = "module_settings"
 
-    id = Column(Integer, primary_key=True, index=True)
-    module_name = Column(String, unique=True)
-    created = Column(DateTime, nullable=False)
-    modified = Column(DateTime, nullable=False)
-    enabled = Column(Boolean, nullable=False, default=False)
-    config = Column(JSON, nullable=False, default={})
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    module_name: Mapped[str | None] = mapped_column(unique=True)
+    created: Mapped[datetime]
+    modified: Mapped[datetime]
+    enabled: Mapped[bool] = mapped_column(default=False)
+    config: Mapped[dict] = mapped_column(JSON, default={})

@@ -1,16 +1,7 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from sqlalchemy import (
-    JSON,
-    Boolean,
-    Column,
-    DateTime,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    UniqueConstraint,
-)
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
@@ -41,39 +32,33 @@ class Warninglist(Base):
 
     __tablename__ = "warninglists"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
     # Unique among the MISP lists, and within an organisation (see the
     # a0b1c2d3e4f5 migration's partial indexes).
-    name = Column(String(255), nullable=False)
-    description = Column(Text, nullable=True)
-    type = Column(String(32), nullable=False)
-    category = Column(String(64), nullable=True)
-    version = Column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
+    type: Mapped[str] = mapped_column(String(32))
+    category: Mapped[str | None] = mapped_column(String(64))
+    version: Mapped[int]
     # Attribute types the list applies to; empty means every type.
-    matching_attributes = Column(JSON, nullable=False, default=list)
-    patterns = Column(JSON, nullable=True)
-    entry_count = Column(Integer, nullable=False, default=0)
-    enabled = Column(Boolean, nullable=False, default=True, server_default="true")
-    updated_at = Column(DateTime(timezone=True), nullable=True)
-    org_id = Column(
-        Integer,
-        ForeignKey("organisations.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
+    matching_attributes: Mapped[list] = mapped_column(JSON, default=list)
+    patterns: Mapped[list | None] = mapped_column(JSON)
+    entry_count: Mapped[int] = mapped_column(default=0)
+    enabled: Mapped[bool] = mapped_column(default=True, server_default="true")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    org_id: Mapped[int | None] = mapped_column(
+        ForeignKey("organisations.id", ondelete="CASCADE"), index=True
     )
     # A plain list (one entry per line) the entries are synced from.
-    source_url = Column(Text, nullable=True)
-    synced_at = Column(DateTime(timezone=True), nullable=True)
-    sync_error = Column(Text, nullable=True)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_error: Mapped[str | None] = mapped_column(Text)
     # How often it is synced, in minutes; 0: only when asked ("Sync now").
-    sync_every_minutes = Column(
-        Integer,
-        nullable=False,
-        default=SYNC_EVERY_DEFAULT,
-        server_default=str(SYNC_EVERY_DEFAULT),
+    sync_every_minutes: Mapped[int] = mapped_column(
+        default=SYNC_EVERY_DEFAULT, server_default=str(SYNC_EVERY_DEFAULT)
     )
     # Syncs in a row that failed, to back off from a failing source.
-    sync_failures = Column(Integer, nullable=False, default=0, server_default="0")
+    sync_failures: Mapped[int] = mapped_column(default=0, server_default="0")
 
     @property
     def sync_delay_minutes(self):
@@ -107,20 +92,19 @@ class WarninglistEntry(Base):
     __tablename__ = "warninglist_entries"
     __table_args__ = (UniqueConstraint("warninglist_id", "kind", "value"),)
 
-    id = Column(Integer, primary_key=True)
-    warninglist_id = Column(
-        Integer,
-        ForeignKey("warninglists.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+    id: Mapped[int] = mapped_column(primary_key=True)
+    warninglist_id: Mapped[int] = mapped_column(
+        ForeignKey("warninglists.id", ondelete="CASCADE"), index=True
     )
-    kind = Column(String(16), nullable=False)
-    value = Column(Text, nullable=False)
-    comment = Column(Text, nullable=True)
-    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    value: Mapped[str] = mapped_column(Text)
+    comment: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
     # manual, import or sync (from source_url)
-    origin = Column(String(16), nullable=False, default="manual")
-    created_by = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    origin: Mapped[str] = mapped_column(String(16), default="manual")
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
     )
-    created_at = Column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

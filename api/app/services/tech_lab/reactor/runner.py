@@ -25,6 +25,7 @@ from app.services.tech_lab.reactor.sandbox import (
     restricted_builtins,
     time_limit,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -39,20 +40,20 @@ def run_script(db: Session, run_id: int, *, profile: bool = False) -> None:
     so the UI can render an interactive flame chart. Intended for the
     synchronous ``/test`` endpoint — too heavy for prod queue workers.
     """
-    run = (
-        db.query(reactor_models.ReactorRun)
-        .filter(reactor_models.ReactorRun.id == run_id)
-        .first()
-    )
+    run = db.scalars(
+        select(reactor_models.ReactorRun)
+        .where(reactor_models.ReactorRun.id == run_id)
+        .limit(1)
+    ).first()
     if run is None:
         logger.warning("reactor run id=%s not found", run_id)
         return
 
-    script = (
-        db.query(reactor_models.ReactorScript)
-        .filter(reactor_models.ReactorScript.id == run.script_id)
-        .first()
-    )
+    script = db.scalars(
+        select(reactor_models.ReactorScript)
+        .where(reactor_models.ReactorScript.id == run.script_id)
+        .limit(1)
+    ).first()
     if script is None:
         run.status = "failed"
         run.error = "script not found"

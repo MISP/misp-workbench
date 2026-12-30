@@ -25,6 +25,8 @@ import math
 from datetime import datetime, timezone
 from typing import Optional
 
+from sqlalchemy import select
+
 from app.defaults.runtime_settings_defaults import DEFAULT_SETTINGS
 
 logger = logging.getLogger(__name__)
@@ -108,10 +110,10 @@ def _load_trust(db) -> dict:
         # By id, never name: names aren't unique (see indicators._Events).
         ("organisation", organisation_models.Organisation, "id"),
     ):
-        rows = db.query(
-            getattr(model, key), model.score_modifier, model.score_cap
-        ).filter((model.score_modifier != 0) | (model.score_cap.isnot(None)))
-        for row_key, modifier, cap in rows:
+        rows = select(getattr(model, key), model.score_modifier, model.score_cap).where(
+            (model.score_modifier != 0) | (model.score_cap.isnot(None))
+        )
+        for row_key, modifier, cap in db.execute(rows):
             trust[kind][row_key] = (modifier or 0, cap)
     return trust
 

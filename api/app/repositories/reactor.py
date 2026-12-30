@@ -49,11 +49,11 @@ def refresh_active_triggers_cache(db: Session) -> set[str]:
     set (mostly for tests). On Redis error, logs and continues — the gate will
     fall open on the next read.
     """
-    scripts = (
-        db.query(reactor_models.ReactorScript)
-        .filter(reactor_models.ReactorScript.status == "active")
-        .all()
-    )
+    scripts = db.scalars(
+        select(reactor_models.ReactorScript).where(
+            reactor_models.ReactorScript.status == "active"
+        )
+    ).all()
     keys: set[str] = set()
     for s in scripts:
         for t in s.triggers or []:
@@ -109,14 +109,14 @@ def get_scripts(db: Session, user_id: int, params=None):
 def get_script_by_id(
     db: Session, script_id: int, user_id: int
 ) -> reactor_models.ReactorScript | None:
-    return (
-        db.query(reactor_models.ReactorScript)
-        .filter(
+    return db.scalars(
+        select(reactor_models.ReactorScript)
+        .where(
             reactor_models.ReactorScript.id == script_id,
             reactor_models.ReactorScript.user_id == user_id,
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
 
 
 def create_script(
@@ -212,11 +212,11 @@ def get_runs(db: Session, script_id: int, user_id: int):
 
 
 def get_run(db: Session, run_id: int, user_id: int) -> reactor_models.ReactorRun | None:
-    run = (
-        db.query(reactor_models.ReactorRun)
-        .filter(reactor_models.ReactorRun.id == run_id)
-        .first()
-    )
+    run = db.scalars(
+        select(reactor_models.ReactorRun)
+        .where(reactor_models.ReactorRun.id == run_id)
+        .limit(1)
+    ).first()
     if run is None:
         return None
     db_script = get_script_by_id(db, run.script_id, user_id)

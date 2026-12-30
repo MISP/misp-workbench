@@ -1,17 +1,18 @@
 from app.models import setting as setting_models
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
 def get_settings(db: Session):
-    return db.query(setting_models.Setting).all()
+    return db.scalars(select(setting_models.Setting)).all()
 
 
 def get_setting(db: Session, namespace: str):
-    return (
-        db.query(setting_models.Setting)
-        .filter(setting_models.Setting.namespace == namespace)
-        .first()
-    )
+    return db.scalars(
+        select(setting_models.Setting)
+        .where(setting_models.Setting.namespace == namespace)
+        .limit(1)
+    ).first()
 
 
 def set_setting(db: Session, namespace: str, value: dict):

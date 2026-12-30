@@ -1,15 +1,13 @@
-from sqlalchemy import (
-    Boolean,
-    Column,
-    DateTime,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-)
-from sqlalchemy.orm import relationship
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 
 class IndicatorReview(Base):
@@ -24,20 +22,18 @@ class IndicatorReview(Base):
 
     __tablename__ = "indicator_reviews"
 
-    id = Column(Integer, primary_key=True, index=True)
-    indicator_uuid = Column(String(36), nullable=False, unique=True, index=True)
-    type = Column(String(128), nullable=False)
-    value = Column(Text, nullable=False)
-    status = Column(String(16), nullable=False, index=True)
-    reason = Column(Text, nullable=True)
-    snoozed_until = Column(DateTime(timezone=True), nullable=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    indicator_uuid: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    type: Mapped[str] = mapped_column(String(128))
+    value: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    reason: Mapped[str | None] = mapped_column(Text)
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Rejected with the value added to the "Rejected in review" warninglist.
-    warninglisted = Column(
-        Boolean, nullable=False, default=False, server_default="false"
+    warninglisted: Mapped[bool] = mapped_column(default=False, server_default="false")
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
-    user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    decided_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
-    user = relationship("User", foreign_keys=[user_id])
+    user: Mapped["User | None"] = relationship(foreign_keys=[user_id])

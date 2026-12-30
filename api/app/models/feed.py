@@ -1,63 +1,54 @@
 from datetime import datetime, timezone
+from uuid import UUID
+
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 from app.models.event import DistributionLevel
-from sqlalchemy import (
-    JSON,
-    Boolean,
-    Column,
-    DateTime,
-    Enum,
-    Float,
-    ForeignKey,
-    Integer,
-    String,
-)
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID
-from sqlalchemy.orm import Mapped, mapped_column
 
 
 class Feed(Base):
     __tablename__ = "feeds"
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, unique=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    name: Mapped[str | None] = mapped_column(unique=True)
     # When it was added; unknown for feeds added before this was recorded.
-    created_at = Column(
-        DateTime(timezone=True),
-        nullable=True,
-        default=lambda: datetime.now(timezone.utc),
+    created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
-    provider = Column(String, nullable=False)
-    url = Column(String, nullable=False)
-    rules = Column(JSON, nullable=False, default={})
-    enabled = Column(Boolean, nullable=False, default=False)
+    provider: Mapped[str]
+    url: Mapped[str]
+    rules: Mapped[dict] = mapped_column(JSON, default={})
+    enabled: Mapped[bool] = mapped_column(default=False)
     distribution: Mapped[DistributionLevel] = mapped_column(
         Enum(DistributionLevel, name="distribution_level"),
-        nullable=False,
         default=DistributionLevel.ORGANISATION_ONLY,
     )
-    sharing_group_id = Column(Integer, ForeignKey("sharing_groups.id"), nullable=False)
-    tag_id = Column(Integer, ForeignKey("tags.id", ondelete="SET NULL"), nullable=True)
-    default = Column(Boolean, nullable=False, default=False)
-    source_format = Column(String, nullable=False)
-    fixed_event = Column(Boolean, nullable=False, default=False)
-    delta_merge = Column(Boolean, nullable=False, default=False)
-    event_uuid = Column(PG_UUID(as_uuid=True), nullable=True)
-    publish = Column(Boolean, nullable=False, default=False)
-    override_ids = Column(Boolean, nullable=False, default=False)
-    settings = Column(JSON, nullable=False, default={})
-    input_source = Column(String, nullable=False)
-    delete_local_file = Column(Boolean, nullable=False, default=False)
-    lookup_visible = Column(Boolean, nullable=False, default=False)
-    headers = Column(JSON, nullable=False, default={})
-    caching_enabled = Column(Boolean, nullable=False, default=False)
-    force_to_ids = Column(Boolean, nullable=False, default=False)
-    orgc_id = Column(Integer, ForeignKey("organisations.id"), nullable=False)
-    tag_collection_id = Column(Integer, nullable=True)
-    cached_elements = Column(Integer, nullable=False, default=0)
-    coverage_by_other_feeds = Column(Float, nullable=False, default=0)
+    sharing_group_id: Mapped[int] = mapped_column(ForeignKey("sharing_groups.id"))
+    tag_id: Mapped[int | None] = mapped_column(
+        ForeignKey("tags.id", ondelete="SET NULL")
+    )
+    default: Mapped[bool] = mapped_column(default=False)
+    source_format: Mapped[str]
+    fixed_event: Mapped[bool] = mapped_column(default=False)
+    delta_merge: Mapped[bool] = mapped_column(default=False)
+    event_uuid: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    publish: Mapped[bool] = mapped_column(default=False)
+    override_ids: Mapped[bool] = mapped_column(default=False)
+    settings: Mapped[dict] = mapped_column(JSON, default={})
+    input_source: Mapped[str]
+    delete_local_file: Mapped[bool] = mapped_column(default=False)
+    lookup_visible: Mapped[bool] = mapped_column(default=False)
+    headers: Mapped[dict] = mapped_column(JSON, default={})
+    caching_enabled: Mapped[bool] = mapped_column(default=False)
+    force_to_ids: Mapped[bool] = mapped_column(default=False)
+    orgc_id: Mapped[int] = mapped_column(ForeignKey("organisations.id"))
+    tag_collection_id: Mapped[int | None]
+    cached_elements: Mapped[int] = mapped_column(default=0)
+    coverage_by_other_feeds: Mapped[float] = mapped_column(default=0)
     # Indicator scoring: points added to (or taken off) the score of what
     # this source reports, and an optional ceiling for it.
-    score_modifier = Column(Integer, nullable=False, default=0, server_default="0")
-    score_cap = Column(Integer, nullable=True)
+    score_modifier: Mapped[int] = mapped_column(default=0, server_default="0")
+    score_cap: Mapped[int | None]

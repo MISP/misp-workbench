@@ -16,6 +16,7 @@ from app.worker import tasks
 from fastapi import HTTPException, status
 from fastapi_pagination import Page, Params
 from pymisp import MISPAttribute, MISPTag
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from opensearchpy.exceptions import NotFoundError
 from contextlib import contextmanager
@@ -502,9 +503,9 @@ def capture_attribute_tags(
 
     tag_names = [tag.name for tag in tags if not getattr(tag, "local", False)]
 
-    existing_tags = (
-        db.query(tag_models.Tag).filter(tag_models.Tag.name.in_(tag_names)).all()
-    )
+    existing_tags = db.scalars(
+        select(tag_models.Tag).where(tag_models.Tag.name.in_(tag_names))
+    ).all()
 
     for tag in existing_tags:
         tag_name_to_db_tag[tag.name] = tag

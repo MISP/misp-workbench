@@ -17,6 +17,7 @@ from typing import Any, Optional
 from app.models import lab as lab_models
 from app.services.tech_lab.lab import kernel_manager as km
 from app.services.tech_lab.lab.cell_parser import parse_cells
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -35,11 +36,11 @@ def execute_cell(
     Idempotent on terminal status: if the row is already finished, no-op
     (covers Celery retries).
     """
-    row = (
-        db.query(lab_models.LabExecution)
-        .filter(lab_models.LabExecution.id == execution_id)
-        .first()
-    )
+    row = db.scalars(
+        select(lab_models.LabExecution)
+        .where(lab_models.LabExecution.id == execution_id)
+        .limit(1)
+    ).first()
     if row is None:
         logger.warning("lab_execute_cell: execution id=%s not found", execution_id)
         return
@@ -51,11 +52,11 @@ def execute_cell(
         )
         return
 
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == row.notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == row.notebook_id)
+        .limit(1)
+    ).first()
     if nb is None:
         row.status = "error"
         row.error = "notebook not found"

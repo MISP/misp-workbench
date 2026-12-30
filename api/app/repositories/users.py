@@ -7,6 +7,7 @@ from app.schemas import user as user_schemas
 from app.settings import get_settings
 from app.worker import tasks
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -15,18 +16,22 @@ logger = logging.getLogger(__name__)
 def get_users(
     db: Session, skip: int = 0, limit: int = 100, org_id: Optional[int] = None
 ):
-    query = db.query(user_models.User)
+    query = select(user_models.User)
     if org_id is not None:
-        query = query.filter(user_models.User.org_id == org_id)
-    return query.offset(skip).limit(limit).all()
+        query = query.where(user_models.User.org_id == org_id)
+    return db.scalars(query.offset(skip).limit(limit)).all()
 
 
 def get_user_by_id(db: Session, user_id: int):
-    return db.query(user_models.User).filter(user_models.User.id == user_id).first()
+    return db.scalars(
+        select(user_models.User).where(user_models.User.id == user_id).limit(1)
+    ).first()
 
 
 def get_user_by_email(db: Session, email: str):
-    return db.query(user_models.User).filter(user_models.User.email == email).first()
+    return db.scalars(
+        select(user_models.User).where(user_models.User.email == email).limit(1)
+    ).first()
 
 
 def create_user(db: Session, user: user_schemas.UserCreate):

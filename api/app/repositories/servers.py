@@ -22,6 +22,7 @@ from pymisp import (
     MISPSharingGroup,
     PyMISP,
 )
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.worker import tasks
 
@@ -32,15 +33,15 @@ REMOTE_MISP_TIMEOUT = (10, 300)
 
 
 def get_servers(db: Session, skip: int = 0, limit: int = 100):
-    return db.query(server_models.Server).offset(skip).limit(limit).all()
+    return db.scalars(select(server_models.Server).offset(skip).limit(limit)).all()
 
 
 def get_server_by_id(db: Session, server_id: int):
-    return (
-        db.query(server_models.Server)
-        .filter(server_models.Server.id == server_id)
-        .first()
-    )
+    return db.scalars(
+        select(server_models.Server)
+        .where(server_models.Server.id == server_id)
+        .limit(1)
+    ).first()
 
 
 # Everything that decides who can read the authkey in transit: where it goes,

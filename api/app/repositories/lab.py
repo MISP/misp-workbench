@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import or_
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import lab as lab_models
@@ -41,11 +41,11 @@ def _ensure_writable(row) -> None:
 def get_folder_by_id(
     db: Session, folder_id: int, current_user_id: int
 ) -> Optional[lab_models.LabFolder]:
-    folder = (
-        db.query(lab_models.LabFolder)
-        .filter(lab_models.LabFolder.id == folder_id)
-        .first()
-    )
+    folder = db.scalars(
+        select(lab_models.LabFolder)
+        .where(lab_models.LabFolder.id == folder_id)
+        .limit(1)
+    ).first()
     if folder is None or not _user_can_see(folder, current_user_id):
         return None
     return folder
@@ -86,11 +86,11 @@ def update_folder(
     payload: lab_schemas.LabFolderUpdate,
     current_user_id: int,
 ) -> Optional[lab_models.LabFolder]:
-    folder = (
-        db.query(lab_models.LabFolder)
-        .filter(lab_models.LabFolder.id == folder_id)
-        .first()
-    )
+    folder = db.scalars(
+        select(lab_models.LabFolder)
+        .where(lab_models.LabFolder.id == folder_id)
+        .limit(1)
+    ).first()
     if folder is None or not _user_can_see(folder, current_user_id):
         return None
     _ensure_writable(folder)
@@ -118,11 +118,11 @@ def update_folder(
 
 
 def delete_folder(db: Session, folder_id: int, current_user_id: int) -> Optional[dict]:
-    folder = (
-        db.query(lab_models.LabFolder)
-        .filter(lab_models.LabFolder.id == folder_id)
-        .first()
-    )
+    folder = db.scalars(
+        select(lab_models.LabFolder)
+        .where(lab_models.LabFolder.id == folder_id)
+        .limit(1)
+    ).first()
     if folder is None or not _user_can_see(folder, current_user_id):
         return None
     _ensure_writable(folder)
@@ -143,11 +143,11 @@ def _would_create_cycle(db: Session, folder_id: int, new_parent_id: int) -> bool
         seen.add(cursor)
         if cursor == folder_id:
             return True
-        parent = (
-            db.query(lab_models.LabFolder.parent_id)
-            .filter(lab_models.LabFolder.id == cursor)
-            .first()
-        )
+        parent = db.execute(
+            select(lab_models.LabFolder.parent_id)
+            .where(lab_models.LabFolder.id == cursor)
+            .limit(1)
+        ).first()
         cursor = parent[0] if parent else None
     return False
 
@@ -160,11 +160,11 @@ def _would_create_cycle(db: Session, folder_id: int, new_parent_id: int) -> bool
 def get_notebook_by_id(
     db: Session, notebook_id: int, current_user_id: int
 ) -> Optional[lab_models.LabNotebook]:
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == notebook_id)
+        .limit(1)
+    ).first()
     if nb is None or not _user_can_see(nb, current_user_id):
         return None
     return nb
@@ -208,11 +208,11 @@ def update_notebook(
     payload: lab_schemas.LabNotebookUpdate,
     current_user_id: int,
 ) -> Optional[lab_models.LabNotebook]:
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == notebook_id)
+        .limit(1)
+    ).first()
     if nb is None or not _user_can_see(nb, current_user_id):
         return None
     _ensure_writable(nb)
@@ -241,11 +241,11 @@ def update_notebook(
 def delete_notebook(
     db: Session, notebook_id: int, current_user_id: int
 ) -> Optional[dict]:
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == notebook_id)
+        .limit(1)
+    ).first()
     if nb is None or not _user_can_see(nb, current_user_id):
         return None
     _ensure_writable(nb)
@@ -264,11 +264,11 @@ def clear_outputs(
     Last-executed-at is also cleared so the UI doesn't keep showing a stale
     timestamp. ``LabExecution`` rows survive — they're audit history.
     """
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == notebook_id)
+        .limit(1)
+    ).first()
     if nb is None or not _user_can_see(nb, current_user_id):
         return None
     _ensure_writable(nb)
@@ -401,20 +401,20 @@ def create_execution(
 def get_execution(
     db: Session, execution_id: int, current_user_id: int
 ) -> Optional[lab_models.LabExecution]:
-    row = (
-        db.query(lab_models.LabExecution)
-        .filter(lab_models.LabExecution.id == execution_id)
-        .first()
-    )
+    row = db.scalars(
+        select(lab_models.LabExecution)
+        .where(lab_models.LabExecution.id == execution_id)
+        .limit(1)
+    ).first()
     if row is None:
         return None
     # Anyone who can see the notebook can poll its executions; private
     # notebook executions remain invisible.
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == row.notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == row.notebook_id)
+        .limit(1)
+    ).first()
     if nb is None or not _user_can_see(nb, current_user_id):
         return None
     return row
@@ -474,33 +474,33 @@ def write_cell_source(
 
 
 def get_tree(db: Session, current_user_id: int) -> lab_schemas.LabTree:
-    folders = (
-        db.query(lab_models.LabFolder)
-        .filter(
+    folders = db.scalars(
+        select(lab_models.LabFolder)
+        .where(
             or_(
                 lab_models.LabFolder.visibility.in_(("global", "library")),
                 lab_models.LabFolder.user_id == current_user_id,
             )
         )
         .order_by(lab_models.LabFolder.name.asc())
-        .all()
-    )
-    notebooks = (
-        db.query(lab_models.LabNotebook)
-        .filter(
+    ).all()
+    notebooks = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(
             or_(
                 lab_models.LabNotebook.visibility.in_(("global", "library")),
                 lab_models.LabNotebook.user_id == current_user_id,
             )
         )
         .order_by(lab_models.LabNotebook.name.asc())
-        .all()
-    )
+    ).all()
     pinned_ids = [
         nb_id
-        for (nb_id,) in db.query(lab_models.LabNotebookPin.notebook_id)
-        .filter(lab_models.LabNotebookPin.user_id == current_user_id)
-        .all()
+        for (nb_id,) in db.execute(
+            select(lab_models.LabNotebookPin.notebook_id).where(
+                lab_models.LabNotebookPin.user_id == current_user_id
+            )
+        ).all()
     ]
     return lab_schemas.LabTree(
         folders=[lab_schemas.LabFolder.model_validate(f) for f in folders],
@@ -514,21 +514,21 @@ def pin_notebook(
 ) -> Optional[dict]:
     """Create a pin for the current user. Idempotent. Returns None if the
     user cannot see the notebook (caller maps to 404)."""
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == notebook_id)
+        .limit(1)
+    ).first()
     if nb is None or not _user_can_see(nb, current_user_id):
         return None
-    existing = (
-        db.query(lab_models.LabNotebookPin)
-        .filter(
+    existing = db.scalars(
+        select(lab_models.LabNotebookPin)
+        .where(
             lab_models.LabNotebookPin.user_id == current_user_id,
             lab_models.LabNotebookPin.notebook_id == notebook_id,
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
     if existing is None:
         db.add(
             lab_models.LabNotebookPin(
@@ -545,16 +545,18 @@ def unpin_notebook(
     db: Session, notebook_id: int, current_user_id: int
 ) -> Optional[dict]:
     """Remove the pin for the current user. Idempotent."""
-    nb = (
-        db.query(lab_models.LabNotebook)
-        .filter(lab_models.LabNotebook.id == notebook_id)
-        .first()
-    )
+    nb = db.scalars(
+        select(lab_models.LabNotebook)
+        .where(lab_models.LabNotebook.id == notebook_id)
+        .limit(1)
+    ).first()
     if nb is None or not _user_can_see(nb, current_user_id):
         return None
-    db.query(lab_models.LabNotebookPin).filter(
-        lab_models.LabNotebookPin.user_id == current_user_id,
-        lab_models.LabNotebookPin.notebook_id == notebook_id,
-    ).delete()
+    db.execute(
+        delete(lab_models.LabNotebookPin).where(
+            lab_models.LabNotebookPin.user_id == current_user_id,
+            lab_models.LabNotebookPin.notebook_id == notebook_id,
+        )
+    )
     db.commit()
     return {"status": "unpinned"}

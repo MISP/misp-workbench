@@ -37,6 +37,7 @@ from typing import Iterable, Iterator, Optional
 from urllib.parse import urlsplit
 
 from opensearchpy import helpers as opensearch_helpers
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.utils import role_has_scope
@@ -121,18 +122,20 @@ class LocalMatcher:
 
     def __init__(self, db: Session, only: Optional[Iterable[int]] = None):
         now = datetime.now(timezone.utc)
-        query = db.query(models.Warninglist).filter(
+        query = select(models.Warninglist).where(
             models.Warninglist.type == LOCAL_TYPE,
             models.Warninglist.enabled.is_(True),
         )
         if only is not None:
-            query = query.filter(models.Warninglist.id.in_(list(only)))
-        self.ids = [w.id for w in query]
+            query = query.where(models.Warninglist.id.in_(list(only)))
+        self.ids = [w.id for w in db.scalars(query)]
         self.regexes: list = []
         if self.ids:
-            for entry in db.query(models.WarninglistEntry).filter(
-                models.WarninglistEntry.warninglist_id.in_(self.ids),
-                models.WarninglistEntry.kind == "regex",
+            for entry in db.scalars(
+                select(models.WarninglistEntry).where(
+                    models.WarninglistEntry.warninglist_id.in_(self.ids),
+                    models.WarninglistEntry.kind == "regex",
+                )
             ):
                 if entry.expires_at is not None and entry.expires_at <= now:
                     continue
@@ -406,10 +409,10 @@ def sees_all(user) -> bool:
 
 
 def visible(db: Session, user) -> list:
-    query = db.query(models.Warninglist).filter(models.Warninglist.type == LOCAL_TYPE)
+    query = select(models.Warninglist).where(models.Warninglist.type == LOCAL_TYPE)
     if not sees_all(user):
-        query = query.filter(models.Warninglist.org_id == user.org_id)
-    return query.order_by(models.Warninglist.name).all()
+        query = query.where(models.Warninglist.org_id == user.org_id)
+    return db.scalars(query.order_by(models.Warninglist.name)).all()
 
 
 def visible_ids(db: Session, user) -> set[int]:
@@ -547,10 +550,10 @@ def _unindex(entry_ids: list[int]) -> None:
 
 
 def _recount(db: Session, db_list) -> None:
-    db_list.entry_count = (
-        db.query(models.WarninglistEntry)
-        .filter(models.WarninglistEntry.warninglist_id == db_list.id)
-        .count()
+    db_list.entry_count = db.scalar(
+        select(func.count())
+        .select_from(models.WarninglistEntry)
+        .where(models.WarninglistEntry.warninglist_id == db_list.id)
     )
     db_list.updated_at = datetime.now(timezone.utc)
 
@@ -566,20 +569,19 @@ def _reflag() -> None:
 def entries(
     db: Session, db_list, query: Optional[str] = None, page: int = 1, size: int = 50
 ) -> dict:
-    rows = db.query(models.WarninglistEntry).filter(
+    rows = select(models.WarninglistEntry).where(
         models.WarninglistEntry.warninglist_id == db_list.id
     )
     if query:
-        rows = rows.filter(models.WarninglistEntry.value.ilike(f"%{query}%"))
-    total = rows.count()
-    items = (
+        rows = rows.where(models.WarninglistEntry.value.ilike(f"%{query}%"))
+    total = db.scalar(select(func.count()).select_from(rows.subquery()))
+    items = db.scalars(
         rows.order_by(
             models.WarninglistEntry.created_at.desc(), models.WarninglistEntry.id.desc()
         )
         .offset((max(page, 1) - 1) * size)
         .limit(size)
-        .all()
-    )
+    ).all()
     return {"total": total, "page": max(page, 1), "size": size, "items": items}
 
 
@@ -607,8 +609,10 @@ def add_entries(
 
     existing = {
         (e.kind, e.value): e
-        for e in db.query(models.WarninglistEntry).filter(
-            models.WarninglistEntry.warninglist_id == db_list.id
+        for e in db.scalars(
+            select(models.WarninglistEntry).where(
+                models.WarninglistEntry.warninglist_id == db_list.id
+            )
         )
     }
     dropped = []
@@ -649,14 +653,12 @@ def add_entries(
 
 
 def delete_entries(db: Session, db_list, entry_ids: list[int]) -> int:
-    rows = (
-        db.query(models.WarninglistEntry)
-        .filter(
+    rows = db.scalars(
+        select(models.WarninglistEntry).where(
             models.WarninglistEntry.warninglist_id == db_list.id,
             models.WarninglistEntry.id.in_(entry_ids),
         )
-        .all()
-    )
+    ).all()
     for row in rows:
         db.delete(row)
     _recount(db, db_list)
@@ -684,9 +686,9 @@ def parse_lines(text: str) -> list[dict]:
 
 def export_lines(db: Session, db_list) -> Iterator[str]:
     yield f"# {db_list.name}\n"
-    for entry in (
-        db.query(models.WarninglistEntry)
-        .filter(models.WarninglistEntry.warninglist_id == db_list.id)
+    for entry in db.scalars(
+        select(models.WarninglistEntry)
+        .where(models.WarninglistEntry.warninglist_id == db_list.id)
         .order_by(models.WarninglistEntry.kind, models.WarninglistEntry.value)
     ):
         value = f"*.{entry.value}" if entry.kind == "suffix" else entry.value
@@ -802,14 +804,12 @@ def sweep(db: Session) -> dict:
     """Drop expired entries, and sync the lists whose source is due (by
     their own schedule, backing off from a failing source)."""
     now = datetime.now(timezone.utc)
-    expired = (
-        db.query(models.WarninglistEntry)
-        .filter(
+    expired = db.scalars(
+        select(models.WarninglistEntry).where(
             models.WarninglistEntry.expires_at.isnot(None),
             models.WarninglistEntry.expires_at <= now,
         )
-        .all()
-    )
+    ).all()
     lists = {e.warninglist_id for e in expired}
     for entry in expired:
         db.delete(entry)
@@ -821,11 +821,13 @@ def sweep(db: Session) -> dict:
         _reflag()
 
     synced = 0
-    for db_list in db.query(models.Warninglist).filter(
-        models.Warninglist.type == LOCAL_TYPE,
-        models.Warninglist.source_url.isnot(None),
-        models.Warninglist.enabled.is_(True),
-        models.Warninglist.sync_every_minutes > 0,
+    for db_list in db.scalars(
+        select(models.Warninglist).where(
+            models.Warninglist.type == LOCAL_TYPE,
+            models.Warninglist.source_url.isnot(None),
+            models.Warninglist.enabled.is_(True),
+            models.Warninglist.sync_every_minutes > 0,
+        )
     ):
         next_sync_at = db_list.next_sync_at
         if next_sync_at is None or next_sync_at <= now:
@@ -886,8 +888,10 @@ def update_list(db: Session, db_list, patch: dict):
 def delete_list(db: Session, db_list) -> None:
     ids = [
         i
-        for (i,) in db.query(models.WarninglistEntry.id).filter(
-            models.WarninglistEntry.warninglist_id == db_list.id
+        for (i,) in db.execute(
+            select(models.WarninglistEntry.id).where(
+                models.WarninglistEntry.warninglist_id == db_list.id
+            )
         )
     ]
     list_id = db_list.id
@@ -926,9 +930,11 @@ def explain(db: Session, user, values: list[str], type_: Optional[str] = None) -
             )
         ]
         rows = (
-            db.query(models.WarninglistEntry)
-            .filter(models.WarninglistEntry.id.in_(entry_ids))
-            .all()
+            db.scalars(
+                select(models.WarninglistEntry).where(
+                    models.WarninglistEntry.id.in_(entry_ids)
+                )
+            ).all()
             if entry_ids
             else []
         )
@@ -936,9 +942,11 @@ def explain(db: Session, user, values: list[str], type_: Optional[str] = None) -
         regex_lists = {i for i, p in matcher.regexes if p.search(bounded)}
         if regex_lists:
             now = datetime.now(timezone.utc)
-            for row in db.query(models.WarninglistEntry).filter(
-                models.WarninglistEntry.warninglist_id.in_(regex_lists),
-                models.WarninglistEntry.kind == "regex",
+            for row in db.scalars(
+                select(models.WarninglistEntry).where(
+                    models.WarninglistEntry.warninglist_id.in_(regex_lists),
+                    models.WarninglistEntry.kind == "regex",
+                )
             ):
                 compiled = compile_local_regex(row.value)
                 if (

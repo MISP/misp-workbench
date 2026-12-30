@@ -34,6 +34,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Iterator, Optional
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import profile_release as release_models
@@ -161,7 +162,7 @@ def new_sources(days: int) -> dict[str, str]:
             ("feed", feed_models.Feed),
             ("server", server_models.Server),
         ):
-            for row in db.query(model).filter(model.created_at >= since):
+            for row in db.scalars(select(model).where(model.created_at >= since)):
                 found[f"{kind}:{row.id}"] = row.name
     return found
 
@@ -309,16 +310,15 @@ def summarise(
 
 def usual_added(db: Session, profile_id: int) -> Optional[float]:
     """The median additions of the last runs that let changes through."""
-    rows = (
-        db.query(release_models.ProfileRelease.added)
-        .filter(
+    rows = db.execute(
+        select(release_models.ProfileRelease.added)
+        .where(
             release_models.ProfileRelease.profile_id == profile_id,
             release_models.ProfileRelease.status.in_(("released", "approved")),
         )
         .order_by(release_models.ProfileRelease.created_at.desc())
         .limit(SPIKE_HISTORY)
-        .all()
-    )
+    ).all()
     if len(rows) < 3:
         return None
     return float(statistics.median(r.added for r in rows))
@@ -472,24 +472,26 @@ def _diff(profile: dict, rules=None):
 
 def active_hold(db: Session, profile_id: int):
     """The profile's current hold, if any: what its outputs don't get yet."""
-    return (
-        db.query(release_models.ProfileRelease)
-        .filter(
+    return db.scalars(
+        select(release_models.ProfileRelease)
+        .where(
             release_models.ProfileRelease.profile_id == profile_id,
             release_models.ProfileRelease.status == "held",
         )
         .order_by(release_models.ProfileRelease.id.desc())
-        .first()
-    )
+        .limit(1)
+    ).first()
 
 
 def held_profiles(db: Session) -> set[int]:
     """Profiles holding changes back from their outputs."""
     return {
         profile_id
-        for (profile_id,) in db.query(release_models.ProfileRelease.profile_id)
-        .filter(release_models.ProfileRelease.status == "held")
-        .distinct()
+        for (profile_id,) in db.execute(
+            select(release_models.ProfileRelease.profile_id)
+            .where(release_models.ProfileRelease.status == "held")
+            .distinct()
+        )
     }
 
 
@@ -515,17 +517,18 @@ def _record(
     )
     db.add(row)
     db.flush()
-    stale = (
-        db.query(release_models.ProfileRelease.id)
-        .filter(release_models.ProfileRelease.profile_id == profile_id)
+    stale = db.execute(
+        select(release_models.ProfileRelease.id)
+        .where(release_models.ProfileRelease.profile_id == profile_id)
         .order_by(release_models.ProfileRelease.id.desc())
         .offset(KEEP_RELEASES)
-        .all()
-    )
+    ).all()
     if stale:
-        db.query(release_models.ProfileRelease).filter(
-            release_models.ProfileRelease.id.in_([r.id for r in stale])
-        ).delete(synchronize_session=False)
+        db.execute(
+            delete(release_models.ProfileRelease)
+            .where(release_models.ProfileRelease.id.in_([r.id for r in stale]))
+            .execution_options(synchronize_session=False)
+        )
     return row
 
 
@@ -729,20 +732,19 @@ def approve(db: Session, profile_id: int, user_id: int, expected: str) -> dict:
 def releases(db: Session, profile_id: int, limit: int = 30) -> list[dict]:
     from app.models import user as user_models
 
-    rows = (
-        db.query(release_models.ProfileRelease, user_models.User.email)
+    rows = db.execute(
+        select(release_models.ProfileRelease, user_models.User.email)
         .outerjoin(
             user_models.User,
             user_models.User.id == release_models.ProfileRelease.user_id,
         )
-        .filter(release_models.ProfileRelease.profile_id == profile_id)
+        .where(release_models.ProfileRelease.profile_id == profile_id)
         .order_by(
             release_models.ProfileRelease.created_at.desc(),
             release_models.ProfileRelease.id.desc(),
         )
         .limit(limit)
-        .all()
-    )
+    ).all()
     return [
         {
             "id": r.id,
@@ -775,11 +777,13 @@ def consumers(db: Session, profile_id: int) -> list[dict]:
             "status": e.status,
             "gated": True,
         }
-        for e in db.query(export_models.Export)
-        .filter(export_models.Export.profile_id == profile_id)
-        .order_by(export_models.Export.name)
+        for e in db.scalars(
+            select(export_models.Export)
+            .where(export_models.Export.profile_id == profile_id)
+            .order_by(export_models.Export.name)
+        )
     ]
-    for sink in db.query(sink_models.Sink).order_by(sink_models.Sink.name):
+    for sink in db.scalars(select(sink_models.Sink).order_by(sink_models.Sink.name)):
         filters = sink.filters or {}
         if filters.get("profile_id") != profile_id:
             continue

@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from typing import Iterable, Optional
 
 from fastapi import Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import indicator_tag as tag_models
@@ -93,8 +94,10 @@ def _rows(db: Session, ids: list[str]) -> dict[str, list[tag_models.IndicatorTag
     rows: dict[str, list] = {}
     for start in range(0, len(ids), QUERY_CHUNK):
         chunk = ids[start : start + QUERY_CHUNK]
-        for row in db.query(tag_models.IndicatorTag).filter(
-            tag_models.IndicatorTag.indicator_uuid.in_(chunk)
+        for row in db.scalars(
+            select(tag_models.IndicatorTag).where(
+                tag_models.IndicatorTag.indicator_uuid.in_(chunk)
+            )
         ):
             rows.setdefault(row.indicator_uuid, []).append(row)
     return rows

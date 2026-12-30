@@ -1,16 +1,16 @@
+from datetime import datetime
+
 from sqlalchemy import (
     JSON,
     BigInteger,
-    Boolean,
-    Column,
     DateTime,
     ForeignKey,
     Index,
-    Integer,
     String,
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
@@ -27,46 +27,40 @@ class TaxiiCollection(Base):
     __tablename__ = "taxii_collections"
     __table_args__ = (UniqueConstraint("org_id", "title"),)
 
-    id = Column(Integer, primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
     # The collection's TAXII id.
-    uuid = Column(String(36), nullable=False, unique=True, index=True)
-    org_id = Column(
-        Integer,
-        ForeignKey("organisations.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+    uuid: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organisations.id", ondelete="CASCADE"), index=True
     )
-    title = Column(String(255), nullable=False)
-    description = Column(Text, nullable=True)
+    title: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
     # Deleting a profile a collection reads is refused (see
     # detection_profiles.users_of).
-    profile_id = Column(
-        Integer,
-        ForeignKey("detection_profiles.id", ondelete="RESTRICT"),
-        nullable=False,
-        index=True,
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("detection_profiles.id", ondelete="RESTRICT"), index=True
     )
     # An indicator is valid this many days after it was last seen.
-    valid_days = Column(Integer, nullable=False, default=30)
-    refresh_minutes = Column(Integer, nullable=False, default=15)
-    enabled = Column(Boolean, nullable=False, default=True)
+    valid_days: Mapped[int] = mapped_column(default=30)
+    refresh_minutes: Mapped[int] = mapped_column(default=15)
+    enabled: Mapped[bool] = mapped_column(default=True)
 
     # Indicators in the profile at the last sync.
-    member_count = Column(Integer, nullable=True)
+    member_count: Mapped[int | None]
     # Objects a client can fetch, expired ones included.
-    object_count = Column(Integer, nullable=True)
+    object_count: Mapped[int | None]
     # The last sync, successful or not.
-    synced_at = Column(DateTime(timezone=True), nullable=True)
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Indicators written since then (epoch seconds) are looked at again by
     # the next sync. None: every member is (first sync, settings changed).
-    changes_since = Column(BigInteger, nullable=True)
-    sync_error = Column(Text, nullable=True)
+    changes_since: Mapped[int | None] = mapped_column(BigInteger)
+    sync_error: Mapped[str | None] = mapped_column(Text)
 
-    created_by = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
     )
-    created_at = Column(DateTime(timezone=True), nullable=False)
-    updated_at = Column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TaxiiObject(Base):
@@ -88,17 +82,15 @@ class TaxiiObject(Base):
         ),
     )
 
-    id = Column(BigInteger, primary_key=True)
-    collection_id = Column(
-        Integer,
-        ForeignKey("taxii_collections.id", ondelete="CASCADE"),
-        nullable=False,
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(
+        ForeignKey("taxii_collections.id", ondelete="CASCADE")
     )
-    stix_id = Column(String(255), nullable=False)
-    stix_type = Column(String(64), nullable=False)
+    stix_id: Mapped[str] = mapped_column(String(255))
+    stix_type: Mapped[str] = mapped_column(String(64))
     # The object's ``modified``, its version.
-    version = Column(String(32), nullable=False)
-    date_added = Column(DateTime(timezone=True), nullable=False)
-    indicator_uuid = Column(String(36), nullable=True)
-    active = Column(Boolean, nullable=False, default=True)
-    object = Column(JSON, nullable=False)
+    version: Mapped[str] = mapped_column(String(32))
+    date_added: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    indicator_uuid: Mapped[str | None] = mapped_column(String(36))
+    active: Mapped[bool] = mapped_column(default=True)
+    object: Mapped[dict] = mapped_column(JSON)

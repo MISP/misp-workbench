@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from fastapi import Request
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import audit_log as audit_log_models
@@ -79,8 +80,10 @@ def _rows(db: Session, ids: list[str]) -> dict[str, review_models.IndicatorRevie
     rows = {}
     for start in range(0, len(ids), QUERY_CHUNK):
         chunk = ids[start : start + QUERY_CHUNK]
-        for row in db.query(review_models.IndicatorReview).filter(
-            review_models.IndicatorReview.indicator_uuid.in_(chunk)
+        for row in db.scalars(
+            select(review_models.IndicatorReview).where(
+                review_models.IndicatorReview.indicator_uuid.in_(chunk)
+            )
         ):
             rows[row.indicator_uuid] = row
     return rows
@@ -108,10 +111,12 @@ def statuses() -> dict[str, str]:
 
     with SessionLocal() as db:
         return dict(
-            db.query(
-                review_models.IndicatorReview.indicator_uuid,
-                review_models.IndicatorReview.status,
-            ).filter(review_models.IndicatorReview.status.in_(DECIDED))
+            db.execute(
+                select(
+                    review_models.IndicatorReview.indicator_uuid,
+                    review_models.IndicatorReview.status,
+                ).where(review_models.IndicatorReview.status.in_(DECIDED))
+            ).all()
         )
 
 
@@ -122,20 +127,21 @@ def requiring_profiles(db: Session) -> list:
     """Profiles that require approval: what they'd select is reviewed."""
     return [
         p
-        for p in db.query(profile_models.DetectionProfile).order_by(
-            profile_models.DetectionProfile.name
+        for p in db.scalars(
+            select(profile_models.DetectionProfile).order_by(
+                profile_models.DetectionProfile.name
+            )
         )
         if (p.rules or {}).get("require_approval")
     ]
 
 
 def auto_approve_profiles(db: Session) -> list:
-    return (
-        db.query(profile_models.DetectionProfile)
-        .filter(profile_models.DetectionProfile.auto_approve.is_(True))
+    return db.scalars(
+        select(profile_models.DetectionProfile)
+        .where(profile_models.DetectionProfile.auto_approve.is_(True))
         .order_by(profile_models.DetectionProfile.name)
-        .all()
-    )
+    ).all()
 
 
 def _unreviewed(rules):
@@ -278,19 +284,22 @@ def summary(db: Session) -> dict:
             .get("count", 0)
         )
     now = datetime.now(timezone.utc)
-    rows = db.query(review_models.IndicatorReview)
+
+    def count(*criteria) -> int:
+        return db.scalar(
+            select(func.count())
+            .select_from(review_models.IndicatorReview)
+            .where(*criteria)
+        )
+
     return {
         "pending": pending,
-        "snoozed": rows.filter(
+        "snoozed": count(
             review_models.IndicatorReview.status == "snoozed",
             review_models.IndicatorReview.snoozed_until > now,
-        ).count(),
-        "approved": rows.filter(
-            review_models.IndicatorReview.status == "approved"
-        ).count(),
-        "rejected": rows.filter(
-            review_models.IndicatorReview.status == "rejected"
-        ).count(),
+        ),
+        "approved": count(review_models.IndicatorReview.status == "approved"),
+        "rejected": count(review_models.IndicatorReview.status == "rejected"),
         "requiring_profiles": [{"id": p.id, "name": p.name} for p in profiles],
         "auto_approve_profiles": [
             {"id": p.id, "name": p.name} for p in auto_approve_profiles(db)
@@ -346,28 +355,27 @@ def decisions(
 ) -> dict:
     """Decided indicators, newest decision first (snoozed: still snoozed)."""
     rows = (
-        db.query(review_models.IndicatorReview)
+        select(review_models.IndicatorReview)
         .options(joinedload(review_models.IndicatorReview.user))
-        .filter(review_models.IndicatorReview.status == status)
+        .where(review_models.IndicatorReview.status == status)
     )
     if status == "snoozed":
-        rows = rows.filter(
+        rows = rows.where(
             review_models.IndicatorReview.snoozed_until > datetime.now(timezone.utc)
         )
     if query:
-        rows = rows.filter(review_models.IndicatorReview.value.ilike(f"%{query}%"))
+        rows = rows.where(review_models.IndicatorReview.value.ilike(f"%{query}%"))
     size = max(1, min(size, 200))
     page = max(page, 1)
-    total = rows.count()
-    rows = (
+    total = db.scalar(select(func.count()).select_from(rows.subquery()))
+    rows = db.scalars(
         rows.order_by(
             review_models.IndicatorReview.decided_at.desc(),
             review_models.IndicatorReview.id.desc(),
         )
         .offset((page - 1) * size)
         .limit(size)
-        .all()
-    )
+    ).all()
     return {
         "total": total,
         "page": page,
@@ -377,27 +385,27 @@ def decisions(
 
 
 def get_decision(db: Session, indicator_uuid: str) -> Optional[dict]:
-    row = (
-        db.query(review_models.IndicatorReview)
-        .filter(review_models.IndicatorReview.indicator_uuid == indicator_uuid)
-        .first()
-    )
+    row = db.scalars(
+        select(review_models.IndicatorReview)
+        .where(review_models.IndicatorReview.indicator_uuid == indicator_uuid)
+        .limit(1)
+    ).first()
     return _decision(row) if row else None
 
 
 def history(db: Session, indicator_uuid: str) -> list[dict]:
     """Every decision taken on an indicator, newest first (the audit log)."""
-    row = (
-        db.query(review_models.IndicatorReview)
-        .filter(review_models.IndicatorReview.indicator_uuid == indicator_uuid)
-        .first()
-    )
+    row = db.scalars(
+        select(review_models.IndicatorReview)
+        .where(review_models.IndicatorReview.indicator_uuid == indicator_uuid)
+        .limit(1)
+    ).first()
     if row is None:
         return []
-    entries = (
-        db.query(audit_log_models.AuditLog)
+    entries = db.scalars(
+        select(audit_log_models.AuditLog)
         .options(joinedload(audit_log_models.AuditLog.actor))
-        .filter(
+        .where(
             audit_log_models.AuditLog.resource_type == "indicator_review",
             audit_log_models.AuditLog.resource_id == row.id,
         )
@@ -405,8 +413,7 @@ def history(db: Session, indicator_uuid: str) -> list[dict]:
             audit_log_models.AuditLog.created_at.desc(),
             audit_log_models.AuditLog.id.desc(),
         )
-        .all()
-    )
+    ).all()
     return [
         {
             "action": e.action.removeprefix("indicator_review."),

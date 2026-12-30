@@ -301,7 +301,7 @@ class TestWhoHears:
             11: _owner(["alert_receivers:read"], org_id=2),
         }
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = [
+        db.scalars.return_value.all.return_value = [
             script(1, 10),
             script(2, 11),
         ]

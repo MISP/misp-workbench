@@ -29,6 +29,7 @@ from typing import Iterable, Iterator, Optional
 from urllib.parse import urlsplit
 
 from opensearchpy import helpers as opensearch_helpers
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import warninglist as warninglist_models
@@ -134,8 +135,10 @@ def update_warninglists(db: Session, lists_dir: str = WARNINGLISTS_DIR) -> dict:
     # The MISP lists only: an organisation's list of the same name is its own.
     existing = {
         w.name: w
-        for w in db.query(warninglist_models.Warninglist).filter(
-            warninglist_models.Warninglist.org_id.is_(None)
+        for w in db.scalars(
+            select(warninglist_models.Warninglist).where(
+                warninglist_models.Warninglist.org_id.is_(None)
+            )
         )
     }
 
@@ -186,7 +189,7 @@ def update_warninglists(db: Session, lists_dir: str = WARNINGLISTS_DIR) -> dict:
     client.indices.refresh(index=ENTRIES_INDEX)
 
     # Entries of no list: left by a load that failed before committing its row.
-    known = [w.id for w in db.query(warninglist_models.Warninglist.id).all()]
+    known = [w.id for w in db.execute(select(warninglist_models.Warninglist.id)).all()]
     client.delete_by_query(
         index=ENTRIES_INDEX,
         body={"query": {"bool": {"must_not": [{"terms": {"warninglist_id": known}}]}}},
@@ -200,24 +203,23 @@ def update_warninglists(db: Session, lists_dir: str = WARNINGLISTS_DIR) -> dict:
 def get_warninglists(db: Session) -> list:
     """The shared lists (MISP's, and Rejected in review); organisations'
     own lists are in local_warninglists."""
-    return (
-        db.query(warninglist_models.Warninglist)
-        .filter(warninglist_models.Warninglist.org_id.is_(None))
+    return db.scalars(
+        select(warninglist_models.Warninglist)
+        .where(warninglist_models.Warninglist.org_id.is_(None))
         .order_by(warninglist_models.Warninglist.name.asc())
-        .all()
-    )
+    ).all()
 
 
 def get_warninglist(db: Session, warninglist_id: int):
     """A shared list (see get_warninglists)."""
-    return (
-        db.query(warninglist_models.Warninglist)
-        .filter(
+    return db.scalars(
+        select(warninglist_models.Warninglist)
+        .where(
             warninglist_models.Warninglist.id == warninglist_id,
             warninglist_models.Warninglist.org_id.is_(None),
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
 
 
 def set_enabled(db: Session, db_list, enabled: bool):
@@ -236,14 +238,14 @@ REJECTED_LIST_NAME = "Rejected in review"
 
 
 def rejected_list(db: Session):
-    db_list = (
-        db.query(warninglist_models.Warninglist)
-        .filter(
+    db_list = db.scalars(
+        select(warninglist_models.Warninglist)
+        .where(
             warninglist_models.Warninglist.name == REJECTED_LIST_NAME,
             warninglist_models.Warninglist.org_id.is_(None),
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
     if db_list is None:
         db_list = warninglist_models.Warninglist(
             name=REJECTED_LIST_NAME,
@@ -414,11 +416,11 @@ class Matcher:
     """The enabled lists, ready to match batches of (type, value)."""
 
     def __init__(self, db: Session):
-        lists = (
-            db.query(warninglist_models.Warninglist)
-            .filter(warninglist_models.Warninglist.enabled.is_(True))
-            .all()
-        )
+        lists = db.scalars(
+            select(warninglist_models.Warninglist).where(
+                warninglist_models.Warninglist.enabled.is_(True)
+            )
+        ).all()
         self.indexed = {
             w.id: _List(w.id, w.name, w.type, frozenset(w.matching_attributes or []))
             for w in lists

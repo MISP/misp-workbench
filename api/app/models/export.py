@@ -1,15 +1,15 @@
+from datetime import datetime
+
 from sqlalchemy import (
     JSON,
     BigInteger,
-    Boolean,
-    Column,
     DateTime,
     ForeignKey,
-    Integer,
     String,
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
@@ -25,49 +25,46 @@ class Export(Base):
 
     __tablename__ = "exports"
 
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    name = Column(String(255), nullable=False)
-    query = Column(Text, nullable=False)
-    index_target = Column(String(50), nullable=False, default="attributes")
-    format = Column(String(20), nullable=False, default="json")
+    name: Mapped[str] = mapped_column(String(255))
+    query: Mapped[str] = mapped_column(Text)
+    index_target: Mapped[str] = mapped_column(String(50), default="attributes")
+    format: Mapped[str] = mapped_column(String(20), default="json")
     # Event distribution level for MISP-format exports (0–4); null otherwise.
-    distribution = Column(Integer, nullable=True)
-    status = Column(String(50), nullable=False, default="queued")
-    storage_key = Column(String(512), nullable=True)
-    file_size = Column(Integer, nullable=True)
-    record_count = Column(Integer, nullable=True)
-    error = Column(Text, nullable=True)
-    celery_task_id = Column(String(128), nullable=True)
+    distribution: Mapped[int | None]
+    status: Mapped[str] = mapped_column(String(50), default="queued")
+    storage_key: Mapped[str | None] = mapped_column(String(512))
+    file_size: Mapped[int | None]
+    record_count: Mapped[int | None]
+    error: Mapped[str | None] = mapped_column(Text)
+    celery_task_id: Mapped[str | None] = mapped_column(String(128))
     # Recurring exports: when ``schedule`` is set the job is registered with the
     # redbeat scheduler and re-runs in place (overwriting its own artifact).
-    schedule = Column(JSON, nullable=True)
-    scheduled_task_name = Column(String(128), nullable=True)
-    schedule_enabled = Column(Boolean, nullable=False, default=False)
-    last_run_at = Column(DateTime(timezone=True), nullable=True)
+    schedule: Mapped[dict | None] = mapped_column(JSON)
+    scheduled_task_name: Mapped[str | None] = mapped_column(String(128))
+    schedule_enabled: Mapped[bool] = mapped_column(default=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # sha256 of the stored artifact, served as its ETag: a re-run that produces
     # the same bytes keeps answering conditional requests with a 304.
-    checksum = Column(String(64), nullable=True)
+    checksum: Mapped[str | None] = mapped_column(String(64))
     # Incremental feeds: every run also writes a delta of what changed since the
     # previous run. ``cursor`` is the unix time the latest run read the index
     # at; the full artifact is current as of it.
-    incremental = Column(Boolean, nullable=False, default=False, server_default="false")
+    incremental: Mapped[bool] = mapped_column(default=False, server_default="false")
     # A detection profile selecting what the export holds, instead of (and
     # combined with) ``query``.
-    profile_id = Column(
-        Integer,
-        ForeignKey("detection_profiles.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
+    profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("detection_profiles.id", ondelete="SET NULL"), index=True
     )
-    cursor = Column(BigInteger, nullable=True)
+    cursor: Mapped[int | None] = mapped_column(BigInteger)
     # Options of the detection formats (suricata, zeek, rpz).
-    format_options = Column(JSON, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False)
-    started_at = Column(DateTime(timezone=True), nullable=True)
-    finished_at = Column(DateTime(timezone=True), nullable=True)
+    format_options: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ExportDelta(Base):
@@ -81,17 +78,17 @@ class ExportDelta(Base):
     __tablename__ = "export_deltas"
     __table_args__ = (UniqueConstraint("export_id", "seq"),)
 
-    id = Column(Integer, primary_key=True, index=True)
-    export_id = Column(
-        Integer, ForeignKey("exports.id", ondelete="CASCADE"), nullable=False, index=True
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    export_id: Mapped[int] = mapped_column(
+        ForeignKey("exports.id", ondelete="CASCADE"), index=True
     )
-    seq = Column(Integer, nullable=False)
-    since = Column(BigInteger, nullable=False)
-    until = Column(BigInteger, nullable=False)
-    storage_key = Column(String(512), nullable=False)
-    record_count = Column(Integer, nullable=False, default=0)
-    file_size = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime(timezone=True), nullable=False)
+    seq: Mapped[int]
+    since: Mapped[int] = mapped_column(BigInteger)
+    until: Mapped[int] = mapped_column(BigInteger)
+    storage_key: Mapped[str] = mapped_column(String(512))
+    record_count: Mapped[int] = mapped_column(default=0)
+    file_size: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class ExportToken(Base):
@@ -101,25 +98,22 @@ class ExportToken(Base):
 
     __tablename__ = "export_tokens"
 
-    id = Column(Integer, primary_key=True, index=True)
-    export_id = Column(
-        Integer,
-        ForeignKey("exports.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    export_id: Mapped[int] = mapped_column(
+        ForeignKey("exports.id", ondelete="CASCADE"), index=True
     )
-    name = Column(String(255), nullable=False)
+    name: Mapped[str] = mapped_column(String(255))
     # The token's first characters, to tell tokens apart.
-    prefix = Column(String(16), nullable=False)
-    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    prefix: Mapped[str] = mapped_column(String(16))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     # Addresses or networks it may be used from; empty: anywhere.
-    allowed_ips = Column(JSON, nullable=False, default=list)
-    expires_at = Column(DateTime(timezone=True), nullable=True)
-    revoked_at = Column(DateTime(timezone=True), nullable=True)
-    last_used_at = Column(DateTime(timezone=True), nullable=True)
-    last_used_ip = Column(String(64), nullable=True)
-    use_count = Column(Integer, nullable=False, default=0)
-    created_by = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    allowed_ips: Mapped[list] = mapped_column(JSON, default=list)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_used_ip: Mapped[str | None] = mapped_column(String(64))
+    use_count: Mapped[int] = mapped_column(default=0)
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
     )
-    created_at = Column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
