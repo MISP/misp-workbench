@@ -276,6 +276,12 @@ the next run would hold back and why (`held_added`, `held_removed`,
 preview rules not saved yet: what saving them would change. A CI-style check
 in the SOC's own tooling can fail a change on either.
 
+A preview names the outputs you could open yourself: your exports, your
+organisation's EDLs, and sinks, given the scopes to read them. The others are
+only counted (`hidden_consumers`, by kind). An approver's email is shown to
+their own organisation and to audit admins (`audit_logs:admin`); others see
+the organisation (`user_organisation`).
+
 ## API
 
 | Endpoint | Scope | Use |

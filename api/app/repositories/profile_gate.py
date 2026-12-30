@@ -666,10 +666,15 @@ def check_all() -> dict:
 
 
 def preview(
-    db: Session, profile_id: int, rules=None, your_lists: Optional[dict] = None
+    db: Session,
+    profile_id: int,
+    viewer,
+    rules=None,
+    your_lists: Optional[dict] = None,
 ) -> dict:
     """The change preview, with why the next run would be held. With
-    ``rules``, of those rules instead of the profile's (a dry run)."""
+    ``rules``, of those rules instead of the profile's (a dry run). Shows
+    ``viewer`` who approved and which outputs, as far as they may know."""
     profile = detection_profiles.load(profile_id)
     gate = gate_of(profile.get("gate"))
     usual = usual_added(db, profile_id)
@@ -685,6 +690,7 @@ def preview(
         diff.discard()
     summary["usual_added"] = usual
     hold = active_hold(db, profile_id)
+    shown, hidden = visible_consumers(db, profile_id, viewer)
     return {
         "generated_at": datetime.now(timezone.utc),
         # What approving these changes must name (see approve).
@@ -697,8 +703,9 @@ def preview(
         "held_added": kept[0],
         "held_removed": kept[1],
         "changes": summary,
-        "releases": releases(db, profile_id),
-        "consumers": consumers(db, profile_id),
+        "releases": releases(db, profile_id, viewer),
+        "consumers": shown,
+        "hidden_consumers": hidden,
     }
 
 
@@ -729,14 +736,26 @@ def approve(db: Session, profile_id: int, user_id: int, expected: str) -> dict:
     return {"id": row.id, "added": row.added, "removed": row.removed}
 
 
-def releases(db: Session, profile_id: int, limit: int = 30) -> list[dict]:
+def releases(db: Session, profile_id: int, viewer, limit: int = 30) -> list[dict]:
+    """The latest runs. Who approved is told as for a review's decision."""
+    from app.models import organisation as organisation_models
     from app.models import user as user_models
+    from app.repositories import indicator_reviews
 
     rows = db.execute(
-        select(release_models.ProfileRelease, user_models.User.email)
+        select(
+            release_models.ProfileRelease,
+            user_models.User.email,
+            user_models.User.org_id,
+            organisation_models.Organisation.name,
+        )
         .outerjoin(
             user_models.User,
             user_models.User.id == release_models.ProfileRelease.user_id,
+        )
+        .outerjoin(
+            organisation_models.Organisation,
+            organisation_models.Organisation.id == user_models.User.org_id,
         )
         .where(release_models.ProfileRelease.profile_id == profile_id)
         .order_by(
@@ -745,7 +764,7 @@ def releases(db: Session, profile_id: int, limit: int = 30) -> list[dict]:
         )
         .limit(limit)
     ).all()
-    return [
+    found = [
         {
             "id": r.id,
             "status": r.status,
@@ -754,18 +773,22 @@ def releases(db: Session, profile_id: int, limit: int = 30) -> list[dict]:
             "removed": r.removed,
             "reasons": r.reasons or [],
             "user_email": email,
+            "user_org_id": org_id,
+            "user_organisation": organisation,
             "created_at": r.created_at,
             "updated_at": r.updated_at,
         }
-        for r, email in rows
+        for r, email, org_id, organisation in rows
     ]
+    return indicator_reviews.redact(found, viewer)
 
 
 # ── Outputs ───────────────────────────────────────────────────────────────
 
 
 def consumers(db: Session, profile_id: int) -> list[dict]:
-    """The outputs reading the profile, and whether its gate holds them."""
+    """Every output reading the profile, whoever's it is, and whether its
+    gate holds it. To show them to someone, see visible_consumers."""
     from app.models import export as export_models
     from app.models import sink as sink_models
 
@@ -776,6 +799,7 @@ def consumers(db: Session, profile_id: int) -> list[dict]:
             "name": e.name,
             "status": e.status,
             "gated": True,
+            "user_id": e.user_id,
         }
         for e in db.scalars(
             select(export_models.Export)
@@ -810,9 +834,42 @@ def consumers(db: Session, profile_id: int) -> list[dict]:
                 "name": edl.name,
                 "status": "failed" if edl.build_error else "built",
                 "gated": True,
+                "org_id": edl.org_id,
             }
         )
     return found
+
+
+def visible_consumers(
+    db: Session, profile_id: int, viewer
+) -> tuple[list[dict], dict[str, int]]:
+    """The outputs ``viewer`` could open (their own exports, their
+    organisation's EDLs, any sink, given the scope to read them; admins:
+    all), and how many others there are, by kind: a reviewer needs to know
+    how much an approval affects."""
+    from app.auth.utils import role_has_scope
+
+    scopes = list(getattr(getattr(viewer, "role", None), "scopes", None) or [])
+
+    def visible(consumer: dict) -> bool:
+        if "*" in scopes:
+            return True
+        if not role_has_scope(scopes, f"{consumer['kind']}s:read"):
+            return False
+        if consumer["kind"] == "export":
+            return consumer["user_id"] == viewer.id
+        if consumer["kind"] == "edl":
+            return consumer["org_id"] == viewer.org_id
+        return consumer["kind"] == "sink"
+
+    shown = []
+    hidden: Counter = Counter()
+    for consumer in consumers(db, profile_id):
+        if visible(consumer):
+            shown.append(consumer)
+        else:
+            hidden[consumer["kind"]] += 1
+    return shown, dict(hidden)
 
 
 def _rerun(db: Session, profile_id: int) -> None:

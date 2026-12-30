@@ -21082,6 +21082,14 @@
             "type": "array",
             "title": "Consumers",
             "default": []
+          },
+          "hidden_consumers": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Hidden Consumers",
+            "default": {}
           }
         },
         "type": "object",
@@ -32522,6 +32530,17 @@
               }
             ],
             "title": "User Email"
+          },
+          "user_organisation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Organisation"
           },
           "created_at": {
             "type": "string",

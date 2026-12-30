@@ -350,7 +350,7 @@ def preview_changes(
     """What the profile's next run changes against its last release, whether
     the gate would hold it, and the recent runs."""
     _get_or_404(db, profile_id)
-    return profile_gate.preview(db, profile_id, your_lists=_your_lists(db, user))
+    return profile_gate.preview(db, profile_id, user, your_lists=_your_lists(db, user))
 
 
 @router.post(
@@ -377,7 +377,7 @@ def dry_run_changes(
         )
     _only_your_lists(db, user, request.rules)
     return profile_gate.preview(
-        db, profile_id, rules=request.rules, your_lists=_your_lists(db, user)
+        db, profile_id, user, rules=request.rules, your_lists=_your_lists(db, user)
     )
 
 
@@ -416,5 +416,7 @@ def approve_changes(
     )
     db.commit()
     return next(
-        r for r in profile_gate.releases(db, profile_id, 5) if r["id"] == released["id"]
+        r
+        for r in profile_gate.releases(db, profile_id, user, limit=5)
+        if r["id"] == released["id"]
     )

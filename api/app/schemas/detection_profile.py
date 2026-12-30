@@ -300,7 +300,9 @@ class ProfileRelease(BaseModel):
     added: int
     removed: int
     reasons: list[str] = []
+    # Only for audit admins and the approver's own organisation.
     user_email: Optional[str] = None
+    user_organisation: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -330,7 +332,9 @@ class ChangePreview(BaseModel):
     held_removed: int = 0
     changes: ChangeSummary
     releases: list[ProfileRelease] = []
+    # The outputs the caller could open; the others are only counted, by kind.
     consumers: list[ProfileConsumer] = []
+    hidden_consumers: dict[str, int] = {}
 
 
 class ApproveChangesRequest(BaseModel):
