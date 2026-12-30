@@ -43,7 +43,10 @@ class JSONServerErrorMiddleware:
                 # Part of the answer is already out (a streamed export, say):
                 # let the server cut the connection so it can't pass for whole.
                 raise
-            logger.exception("Unhandled error on %s %s", scope["method"], scope["path"])
+            # The route's template, never the path: some carry a token
+            # (/edl/{token}, /export/{token}, /webhooks/alerts/{token}).
+            route = getattr(scope.get("route"), "path", "<no route>")
+            logger.exception("Unhandled error on %s %s", scope["method"], route)
             response = JSONResponse(
                 status_code=500,
                 content={

@@ -22,6 +22,10 @@ def client():
     def _unhandled():
         raise RuntimeError("password=hunter2")
 
+    @app.get(PREFIX + "/token/{token}")
+    def _token(token: str):
+        raise RuntimeError("boom")
+
     @app.get(f"{PREFIX}/http")
     def _http():
         raise HTTPException(status_code=500, detail="Remote not reachable")
@@ -54,6 +58,18 @@ def test_unhandled_error_is_json(client, caplog):
     assert "hunter2" not in response.text
     assert "hunter2" in caplog.text
     assert f"GET {PREFIX}/unhandled" in caplog.text
+
+
+def test_token_in_the_path_is_not_logged(client, caplog):
+    with caplog.at_level(logging.ERROR, logger="app.middleware"):
+        response = client.get(f"{PREFIX}/token/s3cr3t")
+
+    assert response.status_code == 500
+    logged = [r for r in caplog.records if r.name == "app.middleware"]
+    assert [r.getMessage() for r in logged] == [
+        f"Unhandled error on GET {PREFIX}/token/{{token}}"
+    ]
+    assert "s3cr3t" not in logged[0].exc_text
 
 
 def test_unhandled_error_has_cors_headers(client):
