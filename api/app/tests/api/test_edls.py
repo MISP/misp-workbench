@@ -458,7 +458,9 @@ class TestEdls(ApiTester):
         assert client.get(limited["path"]).status_code == status.HTTP_403_FORBIDDEN
 
         # A profile an EDL reads can't be deleted.
-        assert "EDL 'PAN-OS URLs'" in detection_profiles.users_of(db, profile.id)
+        assert ("edl", "PAN-OS URLs") in [
+            (u["kind"], u["name"]) for u in detection_profiles.users_of(db, profile.id)
+        ]
 
         deleted = client.delete(f"/edls/{edl_id}", headers=headers)
         assert deleted.status_code == status.HTTP_204_NO_CONTENT

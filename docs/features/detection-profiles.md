@@ -197,8 +197,9 @@ Where it applies:
    whenever the feed says you are too far behind. Do it after editing the
    profile, too, if you consume a stream.
 
-A profile used by an export or a sink can't be deleted: the output would
-fall back to sending everything its own query matches.
+A profile used by an export, a sink, an EDL or a TAXII collection can't be
+deleted: the output would fall back to sending everything its own query
+matches. The refusal names the ones you could open and counts the others.
 
 ## Change preview and approval gate
 
@@ -281,6 +282,11 @@ organisation's EDLs, and sinks, given the scopes to read them. The others are
 only counted (`hidden_consumers`, by kind). An approver's email is shown to
 their own organisation and to audit admins (`audit_logs:admin`); others see
 the organisation (`user_organisation`).
+
+Additions on your organisation's [warninglists](warninglists.md#your-organisations-lists)
+are flagged when the request holds `warninglists:read`; `lists_checked` says
+whether they were. Without it, rules attaching such a list can't be previewed,
+dry-run or saved either.
 
 ## API
 

@@ -296,6 +296,12 @@ load();
             <tr v-if="!riskRows.length">
               <td class="text-muted">No addition is flagged.</td>
             </tr>
+            <tr v-if="preview.lists_checked === false">
+              <td class="text-muted" colspan="3">
+                Not checked against your organisation's warninglists: that needs
+                the warninglists:read scope.
+              </td>
+            </tr>
           </tbody>
         </table>
 

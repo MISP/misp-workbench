@@ -431,6 +431,93 @@ class TestLocalWarninglists(ApiTester):
             == 0
         )
 
+    @pytest.mark.parametrize("scopes", [MANAGE])
+    def test_profiles_show_lists_only_with_the_scope(
+        self,
+        client: TestClient,
+        auth_token: auth.Token,
+        api_tester_user,
+        db: Session,
+    ):
+        """A profile must not tell a token without warninglists:read what is
+        on its owner's organisation's lists."""
+        headers = {"Authorization": "Bearer " + auth_token}
+        list_id = client.post(
+            "/local-warninglists", json={"name": "Secret list"}, headers=headers
+        ).json()["id"]
+        client.post(
+            f"/local-warninglists/{list_id}/entries",
+            json={"entries": [{"value": "evil.example"}]},
+            headers=headers,
+        )
+        self._evaluate(db)
+        plain, attaching = (
+            profile_models.DetectionProfile(
+                name=name,
+                rules=profile_schemas.ProfileRules(
+                    min_score=0, exclude_lists=lists
+                ).model_dump(),
+                created_at=datetime.now(timezone.utc),
+            )
+            for name, lists in (("Plain", []), ("Attaching", [list_id]))
+        )
+        db.add_all([plain, attaching])
+        db.commit()
+        plain_url = f"/detection-profiles/{plain.id}"
+        attaching_url = f"/detection-profiles/{attaching.id}"
+        narrow = {
+            "Authorization": "Bearer "
+            + auth.create_access_token(
+                data={
+                    "sub": api_tester_user.email,
+                    "scopes": [s for s in MANAGE if not s.startswith("warninglists")]
+                    + ["detection_profiles:*"],
+                },
+                expires_delta=timedelta(hours=1),
+            )
+        }
+        try:
+            body = client.get(f"{plain_url}/changes", headers=headers).json()
+            assert body["lists_checked"] is True
+            assert body["changes"]["risks"]["organisation_list"]["count"] == 1
+
+            seen = client.get(f"{plain_url}/changes", headers=narrow)
+            assert seen.status_code == status.HTTP_200_OK, seen.text
+            assert seen.json()["lists_checked"] is False
+            assert "organisation_list" not in seen.json()["changes"]["risks"]
+            assert "Secret list" not in seen.text
+
+            rules = {"rules": {"exclude_lists": [list_id]}}
+            for method, path, json_ in (
+                ("POST", "/detection-profiles/preview", rules),
+                ("POST", "/detection-profiles/query", rules),
+                ("POST", "/detection-profiles", {"name": "New", **rules}),
+                ("PATCH", plain_url, rules),
+                ("POST", f"{plain_url}/changes", rules),
+                # Attached already: other rules would tell its members too.
+                ("PATCH", attaching_url, {"rules": {"tags": ["probe"]}}),
+                ("POST", f"{attaching_url}/changes", {"rules": {"tags": ["probe"]}}),
+            ):
+                refused = client.request(method, path, json=json_, headers=narrow)
+                assert refused.status_code == status.HTTP_403_FORBIDDEN, path
+                assert "warninglists:read" in refused.json()["detail"], path
+
+            # What doesn't touch lists still works.
+            for path, json_ in (
+                ("/detection-profiles/preview", {"rules": {}}),
+                (f"{plain_url}/changes", {"rules": {}}),
+            ):
+                allowed = client.post(path, json=json_, headers=narrow)
+                assert allowed.status_code == status.HTTP_200_OK, allowed.text
+            renamed = client.patch(
+                attaching_url, json={"name": "Renamed"}, headers=narrow
+            )
+            assert renamed.status_code == status.HTTP_200_OK, renamed.text
+        finally:
+            db.query(profile_models.DetectionProfile).delete()
+            db.commit()
+            client.delete(f"/local-warninglists/{list_id}", headers=headers)
+
     @pytest.mark.parametrize("scopes", [["warninglists:read"]])
     def test_managing_needs_the_scope(self, client: TestClient, auth_token: auth.Token):
         response = client.post(

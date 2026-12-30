@@ -705,6 +705,8 @@ def preview(
         "held_added": kept[0],
         "held_removed": kept[1],
         "changes": summary,
+        # Without the viewer's lists, additions on them aren't flagged.
+        "lists_checked": your_lists is not None,
         "releases": releases(db, profile_id, viewer, may),
         "consumers": shown,
         "hidden_consumers": hidden,
@@ -848,30 +850,33 @@ def consumers(db: Session, profile_id: int) -> list[dict]:
     return found
 
 
+def can_open(output: dict, viewer, may: Callable[[str], bool]) -> bool:
+    """Whether ``viewer`` could open an output (``kind``, and ``user_id`` or
+    ``org_id``): their own exports, their organisation's EDLs and TAXII
+    collections, any sink, given the scope to read them; admins: all."""
+    from app.auth.privileges import is_full_admin
+
+    kind = output["kind"]
+    if not may("taxii:read" if kind == "taxii" else f"{kind}s:read"):
+        return False
+    if is_full_admin(viewer):
+        return True
+    if kind == "export":
+        return output["user_id"] == viewer.id
+    if kind in ("edl", "taxii"):
+        return output["org_id"] == viewer.org_id
+    return kind == "sink"
+
+
 def visible_consumers(
     db: Session, profile_id: int, viewer, may: Callable[[str], bool]
 ) -> tuple[list[dict], dict[str, int]]:
-    """The outputs ``viewer`` could open (their own exports, their
-    organisation's EDLs, any sink, given the scope to read them; admins:
-    all), and how many others there are, by kind: a reviewer needs to know
-    how much an approval affects."""
-    from app.auth.privileges import is_full_admin
-
-    def visible(consumer: dict) -> bool:
-        if not may(f"{consumer['kind']}s:read"):
-            return False
-        if is_full_admin(viewer):
-            return True
-        if consumer["kind"] == "export":
-            return consumer["user_id"] == viewer.id
-        if consumer["kind"] == "edl":
-            return consumer["org_id"] == viewer.org_id
-        return consumer["kind"] == "sink"
-
+    """The outputs ``viewer`` could open, and how many others there are, by
+    kind: a reviewer needs to know how much an approval affects."""
     shown = []
     hidden: Counter = Counter()
     for consumer in consumers(db, profile_id):
-        if visible(consumer):
+        if can_open(consumer, viewer, may):
             shown.append(consumer)
         else:
             hidden[consumer["kind"]] += 1

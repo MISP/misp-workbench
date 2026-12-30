@@ -29,8 +29,9 @@ window. Either brings it back.
 
 import fnmatch
 import time
+from collections import Counter
 from datetime import datetime, timezone
-from typing import Iterable, Optional, Union
+from typing import Callable, Iterable, Optional, Union
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -51,7 +52,11 @@ HIT_WINDOW_DAYS = 30
 
 
 class ProfileInUse(Exception):
-    pass
+    """``users``: what references the profile (see users_of)."""
+
+    def __init__(self, users: list[dict]):
+        super().__init__("the profile is in use")
+        self.users = users
 
 
 class ProfileNotFound(Exception):
@@ -152,34 +157,61 @@ def update_profile(
     return db_profile
 
 
-def users_of(db: Session, profile_id: int) -> list[str]:
-    """Exports, sinks, EDLs and TAXII collections referencing the profile,
-    by name."""
+# How an output is called in messages, by kind.
+_OUTPUTS = {
+    "export": "export",
+    "sink": "sink",
+    "edl": "EDL",
+    "taxii": "TAXII collection",
+}
+
+
+def users_of(db: Session, profile_id: int) -> list[dict]:
+    """Every export, sink, EDL and TAXII collection referencing the profile,
+    whoever's it is. To name them to someone, see describe_users."""
     from app.models import export as export_models
     from app.models import sink as sink_models
+    from app.repositories import edls, taxii
 
-    names = [
-        f"export {e.name!r}"
-        for e in db.scalars(
-            select(export_models.Export).where(
-                export_models.Export.profile_id == profile_id
-            )
+    exports = db.scalars(
+        select(export_models.Export).where(
+            export_models.Export.profile_id == profile_id
         )
+    )
+    return [
+        *({"kind": "export", "name": e.name, "user_id": e.user_id} for e in exports),
+        *(
+            {"kind": "sink", "name": s.name}
+            for s in db.scalars(select(sink_models.Sink))
+            if (s.filters or {}).get("profile_id") == profile_id
+        ),
+        *(
+            {"kind": "edl", "name": e.name, "org_id": e.org_id}
+            for e in edls.using_profile(db, profile_id)
+        ),
+        *(
+            {"kind": "taxii", "name": c.title, "org_id": c.org_id}
+            for c in taxii.using_profile(db, profile_id)
+        ),
     ]
-    names += [
-        f"sink {s.name!r}"
-        for s in db.scalars(select(sink_models.Sink)).all()
-        if (s.filters or {}).get("profile_id") == profile_id
-    ]
-    from app.repositories import edls
 
-    names += [f"EDL {e.name!r}" for e in edls.using_profile(db, profile_id)]
-    from app.repositories import taxii
 
-    names += [
-        f"TAXII collection {c.title!r}" for c in taxii.using_profile(db, profile_id)
-    ]
-    return names
+def describe_users(users: list[dict], viewer, may: Callable[[str], bool]) -> str:
+    """``users_of`` as text: by name what ``viewer`` could open, and the
+    number of the others."""
+    from app.repositories.profile_gate import can_open
+
+    named = []
+    hidden: Counter = Counter()
+    for output in users:
+        if can_open(output, viewer, may):
+            named.append(f"{_OUTPUTS[output['kind']]} {output['name']!r}")
+        else:
+            hidden[_OUTPUTS[output["kind"]]] += 1
+    counted = [f"{n} {what}{'s' if n > 1 else ''}" for what, n in hidden.items()]
+    if counted:
+        named.append(f"{', '.join(counted)} you can't open")
+    return ", ".join(named)
 
 
 def delete_profile(db: Session, db_profile) -> None:
@@ -187,7 +219,7 @@ def delete_profile(db: Session, db_profile) -> None:
     # matches: refuse rather than let a block list fill up.
     used_by = users_of(db, db_profile.id)
     if used_by:
-        raise ProfileInUse(", ".join(used_by))
+        raise ProfileInUse(used_by)
     from app.repositories import profile_gate
 
     profile_gate.forget(db_profile.id)

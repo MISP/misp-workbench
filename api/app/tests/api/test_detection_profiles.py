@@ -348,7 +348,8 @@ class TestDetectionProfiles(ApiTester):
         db.commit()
         in_use = client.delete(f"/detection-profiles/{profile_id}", headers=headers)
         assert in_use.status_code == status.HTTP_409_CONFLICT
-        assert "uses it" in in_use.json()["detail"]
+        # Counted, not named: this role has no exports:read.
+        assert "1 export you can't open" in in_use.json()["detail"]
         db.query(export_models.Export).delete()
         db.commit()
         deleted = client.delete(f"/detection-profiles/{profile_id}", headers=headers)
