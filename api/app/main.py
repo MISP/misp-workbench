@@ -49,6 +49,7 @@ from app.routers import (
     notifications,
 )
 from app.database import SessionLocal
+from app.middleware import JSONServerErrorMiddleware
 from app.services.tech_lab.servos import chain as servo_chain
 from app.services import normalisation, outbound
 from fastapi import FastAPI, Request
@@ -131,6 +132,10 @@ async def opensearch_unavailable(request: Request, error: OpenSearchConnectionEr
         },
     )
 
+
+# Unhandled errors become JSON 500s. Must stay before CORSMiddleware: the last
+# one added is the outermost, and these responses need CORS headers too.
+app.add_middleware(JSONServerErrorMiddleware)
 
 # Add CORS
 origins = [
