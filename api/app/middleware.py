@@ -8,6 +8,12 @@ logger = logging.getLogger(__name__)
 INTERNAL_SERVER_ERROR = "internal_server_error"
 
 
+def route_template(scope: Scope) -> str:
+    """The matched route's template, to log instead of the path: some paths
+    carry a token (/edl/{token}, /export/{token}, /webhooks/alerts/{token})."""
+    return getattr(scope.get("route"), "path", "<no route>")
+
+
 class JSONServerErrorMiddleware:
     """Answers unhandled exceptions with a JSON 500 instead of plain text.
 
@@ -43,10 +49,9 @@ class JSONServerErrorMiddleware:
                 # Part of the answer is already out (a streamed export, say):
                 # let the server cut the connection so it can't pass for whole.
                 raise
-            # The route's template, never the path: some carry a token
-            # (/edl/{token}, /export/{token}, /webhooks/alerts/{token}).
-            route = getattr(scope.get("route"), "path", "<no route>")
-            logger.exception("Unhandled error on %s %s", scope["method"], route)
+            logger.exception(
+                "Unhandled error on %s %s", scope["method"], route_template(scope)
+            )
             response = JSONResponse(
                 status_code=500,
                 content={

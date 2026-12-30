@@ -1,6 +1,7 @@
 """OpenSearch being unreachable must come back as a recognisable 503, not a
 500. No database or OpenSearch needed: the client is patched to fail."""
 
+import logging
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -51,3 +52,25 @@ def test_unhandled_connection_error_becomes_503():
         app.router.routes[:] = [
             r for r in app.router.routes if getattr(r, "path", None) not in paths
         ]
+
+
+def test_token_in_the_path_is_not_logged(caplog):
+    path = "/__test__/opensearch-down/{token}"
+
+    @app.get(path)
+    def _boom(token: str):
+        raise _refused()
+
+    try:
+        with caplog.at_level(logging.ERROR, logger="app.main"):
+            response = TestClient(app).get("/__test__/opensearch-down/s3cr3t")
+    finally:
+        app.router.routes[:] = [
+            r for r in app.router.routes if getattr(r, "path", None) != path
+        ]
+
+    assert response.status_code == 503
+    logged = [r.getMessage() for r in caplog.records if r.name == "app.main"]
+    assert len(logged) == 1
+    assert f"GET {path}" in logged[0]
+    assert "s3cr3t" not in logged[0]

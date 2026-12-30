@@ -49,7 +49,7 @@ from app.routers import (
     notifications,
 )
 from app.database import SessionLocal
-from app.middleware import JSONServerErrorMiddleware
+from app.middleware import JSONServerErrorMiddleware, route_template
 from app.services.tech_lab.servos import chain as servo_chain
 from app.services import normalisation, outbound
 from fastapi import FastAPI, Request
@@ -121,7 +121,10 @@ async def opensearch_unavailable(request: Request, error: OpenSearchConnectionEr
     served: say so with a 503 the UI recognises by `code`, instead of an
     opaque 500 and a stack trace."""
     logger.error(
-        "OpenSearch unavailable on %s %s: %s", request.method, request.url.path, error
+        "OpenSearch unavailable on %s %s: %s",
+        request.method,
+        route_template(request.scope),
+        error,
     )
     return JSONResponse(
         status_code=503,
