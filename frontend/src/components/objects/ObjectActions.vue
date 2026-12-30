@@ -3,6 +3,7 @@ import { ref, onMounted, computed } from "vue";
 import { storeToRefs } from "pinia";
 import { Modal } from "bootstrap";
 import DeleteObjectModal from "@/components/objects/DeleteObjectModal.vue";
+import EnrichModal from "@/components/enrichment/EnrichModal.vue";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import {
   faTrash,
@@ -30,8 +31,7 @@ const emit = defineEmits([
   "object-created",
   "object-updated",
   "object-deleted",
-  "object-created",
-  //   "object-enriched",
+  "object-enriched",
 ]);
 
 const actions = computed(() => ({
@@ -55,16 +55,26 @@ const actions = computed(() => ({
 const followed = ref(false);
 
 const deleteObjectModal = ref(null);
+const enrichObjectModal = ref(null);
 onMounted(() => {
   if (!props.object?.uuid) return;
   deleteObjectModal.value = new Modal(
     document.getElementById(`deleteObjectModal_${props.object.uuid}`),
   );
+  if (actions.value.enrich) {
+    enrichObjectModal.value = new Modal(
+      document.getElementById(`enrichObjectModal_${props.object.uuid}`),
+    );
+  }
   followed.value = isFollowingEntity("objects", props.object.uuid);
 });
 
 function openDeleteObjectModal() {
   deleteObjectModal.value.show();
+}
+
+function openEnrichObjectModal() {
+  enrichObjectModal.value.show();
 }
 
 function handleObjectDeleted() {
@@ -76,9 +86,13 @@ function followObject() {
   toggleFollowEntity("objects", props.object.uuid, followed.value);
 }
 
-// function handleObjectEnriched() {
-//   emit("object-enriched", props.object.id);
-// }
+function handleObjectCreated(created) {
+  emit("object-created", created);
+}
+
+function handleObjectEnriched() {
+  emit("object-enriched", props.object.uuid);
+}
 </script>
 
 <style scoped>
@@ -126,8 +140,9 @@ function followObject() {
       <button
         v-if="actions.enrich"
         type="button"
-        class="btn btn-outline-primary btn-sm disabled"
+        class="btn btn-outline-primary btn-sm"
         title="Enrich Object"
+        @click="openEnrichObjectModal"
       >
         <FontAwesomeIcon fixed-width :icon="faMagicWandSparkles" />
       </button>
@@ -188,7 +203,7 @@ function followObject() {
       </li>
 
       <li v-if="actions.enrich">
-        <button class="dropdown-item disabled">
+        <button class="dropdown-item" @click="openEnrichObjectModal">
           <FontAwesomeIcon :icon="faMagicWandSparkles" class="me-2" />
           Enrich
         </button>
@@ -228,5 +243,15 @@ function followObject() {
     @object-deleted="handleObjectDeleted"
     :modal="deleteObjectModal"
     :object_uuid="object.uuid"
+  />
+
+  <EnrichModal
+    v-if="actions.enrich"
+    :id="`enrichObjectModal_${object.uuid}`"
+    :key="`enrich_${object.uuid}`"
+    :modal="enrichObjectModal"
+    :object="object"
+    @object-created="handleObjectCreated"
+    @enriched="handleObjectEnriched"
   />
 </template>

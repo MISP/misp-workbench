@@ -1,6 +1,6 @@
 # Enrichments
 
-Enrichments use [misp-modules](https://github.com/MISP/misp-modules) to add context to attributes. When you enrich an attribute, misp-workbench queries one or more enabled modules and returns additional attributes and objects that you can selectively add to the event.
+Enrichments use [misp-modules](https://github.com/MISP/misp-modules) to add context to attributes and objects. When you enrich one, misp-workbench queries one or more enabled modules and returns additional attributes and objects that you can selectively add to the event.
 
 misp-workbench connects to a running misp-modules instance over HTTP. The connection is configured via environment variables:
 
@@ -39,7 +39,7 @@ misp-modules exposes three categories of modules:
 | **Import** | Ingests external data and returns MISP events or attributes |
 | **Export** | Formats MISP data for external consumption |
 
-misp-workbench currently uses **expansion** modules for attribute enrichment.
+misp-workbench currently uses **expansion** modules for enrichment, those using the `misp_standard` format.
 
 ## Managing modules
 
@@ -79,7 +79,7 @@ Click **query** on an enabled module to send a test query directly from the sett
 3. The enrichment modal shows the attribute details and a list of all enabled modules.
             <img src="../../screenshots/enrichments/misp-workbench-2_enrichment-modal.png#only-light">
             <img src="../../screenshots/enrichments/misp-workbench-2_enrichment-modal-dark.png#only-dark">
-4. Select which modules to query (or use the checkbox in the header to select all), then click **Query**.
+4. Only modules that take the attribute's type are listed. Select which to query (or use the checkbox in the header to select all), then click **Query**.
 5. Results appear grouped by module. Each result is either:
       - **Attribute** — a single value (e.g. a resolved domain, a hash)
       - **Object** — a structured group of attributes with object references back to the source attribute
@@ -88,7 +88,18 @@ Click **query** on an enabled module to send a test query directly from the sett
 6. Use the checkboxes to select which results to keep, or click **Select All Enrichments**.
 7. Click **Add** to create the selected attributes and objects in the event.
 
-New attributes inherit the source attribute's `event_uuid`, `distribution`, and `sharing_group_id`.
+New attributes and objects inherit the source attribute's `event_uuid`, `distribution`, and `sharing_group_id`. An object keeps its references to the source and to the other results added with it.
+
+## Enriching an object
+
+Click :fontawesome-solid-magic-wand-sparkles: **Enrich** on an object, in the event's object list or on the object's page. It works like enriching an attribute, with these differences:
+
+- The object's attributes are listed, all selected. Untick those you don't want to send to the modules.
+- Each module is queried once for every selected attribute of a type it takes, and results are grouped by module and attribute.
+- Some modules take a whole object, such as `sigmf_expand` for `sigmf-recording` objects. They are sent the full object, including its files if you hold `attachments:download`.
+- What is found from an attribute that inherits its distribution gets the object's, so it isn't shared more widely than the object.
+
+Results are added to the event next to the object; the object itself isn't changed. Files attached to a result, such as rendered plots, aren't added.
 
 ## API reference
 
@@ -97,6 +108,7 @@ New attributes inherit the source attribute's `event_uuid`, `distribution`, and 
 | `GET` | `/modules/` | List all modules (optionally filter by `enabled`) | `modules:read` |
 | `PATCH` | `/modules/{name}` | Enable/disable or configure a module | `modules:update` |
 | `POST` | `/modules/query` | Query a module with an attribute | `modules:query` |
+| `POST` | `/objects/{uuid}/enrich` | Query a module that takes whole objects with an object | `objects:read`, `modules:query` |
 
 ### Listing modules
 
@@ -120,6 +132,19 @@ POST /modules/query
 ```
 
 The stored module configuration is merged automatically — you do not need to pass it in the request. The response follows the misp-modules result format with `Attribute` and `Object` arrays.
+
+Querying a module that isn't enabled returns a 409.
+
+### Querying a module with an object
+
+```json
+POST /objects/3f0b1c5e-6d0f-4c0e-9d53-0d2a5f0b7c11/enrich
+{
+  "module": "sigmf_expand"
+}
+```
+
+The response has the same format. Nothing is added to the event.
 
 ### Updating a module
 

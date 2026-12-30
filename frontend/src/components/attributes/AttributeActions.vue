@@ -3,9 +3,9 @@ import { authHelper, correlationHelper } from "@/helpers";
 import { ref, onMounted, computed } from "vue";
 import { Modal } from "bootstrap";
 import { storeToRefs } from "pinia";
-import { useModulesStore, useAuthStore } from "@/stores";
+import { useAuthStore } from "@/stores";
 import DeleteAttributeModal from "@/components/attributes/DeleteAttributeModal.vue";
-import EnrichAttributeModal from "@/components/attributes/EnrichAttributeModal.vue";
+import EnrichModal from "@/components/enrichment/EnrichModal.vue";
 import CorrelatedAttributesModal from "@/components/correlations/CorrelatedAttributesModal.vue";
 import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import {
@@ -77,8 +77,6 @@ const emit = defineEmits([
 const deleteAttributeModal = ref(null);
 const enrichAttributeModal = ref(null);
 const correlatedAttributesModal = ref(null);
-const modulesStore = useModulesStore();
-const { modulesResponses } = storeToRefs(modulesStore);
 
 onMounted(() => {
   deleteAttributeModal.value = new Modal(
@@ -98,7 +96,6 @@ function openDeleteAttributeModal() {
 }
 
 function openEnrichAttributeModal() {
-  modulesResponses.value = [];
   enrichAttributeModal.value.show();
 }
 
@@ -328,10 +325,10 @@ function followAttribute() {
     :attribute_uuid="attribute.uuid"
   />
 
-  <EnrichAttributeModal
+  <EnrichModal
     :key="attribute.uuid"
     :id="`enrichAttributeModal_${attribute.uuid}`"
-    @attribute-enriched="handleAttributeEnriched"
+    @enriched="handleAttributeEnriched"
     @object-created="handleObjectCreated"
     :modal="enrichAttributeModal"
     :attribute="attribute"

@@ -3546,6 +3546,66 @@
         }
       }
     },
+    "/objects/{object_uuid}/enrich": {
+      "post": {
+        "tags": [
+          "Objects"
+        ],
+        "summary": "Enrich Object",
+        "description": "What a module that takes whole objects finds from this one. Nothing is\nadded to the event. Files attached to the object are sent along if the\ncaller may download them.",
+        "operationId": "enrich_object_objects__object_uuid__enrich_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "objects:read",
+              "modules:query"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "object_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Object Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectEnrichment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/object-templates": {
       "get": {
         "tags": [
@@ -30187,6 +30247,20 @@
           "timestamp"
         ],
         "title": "ObjectCreate"
+      },
+      "ObjectEnrichment": {
+        "properties": {
+          "module": {
+            "type": "string",
+            "title": "Module"
+          }
+        },
+        "type": "object",
+        "required": [
+          "module"
+        ],
+        "title": "ObjectEnrichment",
+        "description": "The enabled module to send an object to."
       },
       "ObjectReference": {
         "properties": {

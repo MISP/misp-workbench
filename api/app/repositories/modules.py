@@ -138,22 +138,37 @@ def update_module(
     return True
 
 
+class ModuleNotEnabledError(Exception):
+    def __init__(self, module_name: str):
+        super().__init__(f"Module {module_name!r} is not enabled")
+
+
 def query_module(
     db: Session,
     query: module_schemas.ModuleQuery,
 ):
+    return _query(db, query.module, {"attribute": query.attribute})
 
-    db_module_config = get_module_config(db, query.module)
+
+def query_module_with_object(db: Session, module_name: str, misp_object: dict):
+    """Ask a module that takes a whole object, in MISP format. Its answer is
+    like that to an attribute."""
+    return _query(db, module_name, {"object": misp_object})
+
+
+def _query(db: Session, module_name: str, subject: dict):
+    # Only what is asked about: some modules go by which key is there.
+    db_module_config = get_module_config(db, module_name)
 
     if db_module_config is None or db_module_config.enabled is not True:
-        raise Exception(f"Module {query.module!r} is not enabled")
+        raise ModuleNotEnabledError(module_name)
 
-    query.config = db_module_config.config
+    payload = {"module": module_name, **subject, "config": db_module_config.config}
 
     url = f"{get_modules_service_url()}/query"
-    logger.info("query misp-module: %s" % query.module)
+    logger.info("query misp-module: %s" % module_name)
     try:
-        req = requests.post(url, query.model_dump_json())
+        req = requests.post(url, json.dumps(payload))
     except requests.RequestException as error:
         raise _unreachable(error) from error
 

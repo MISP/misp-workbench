@@ -6,5 +6,6 @@ export * from "./auth";
 export * from "./local-storage";
 export * from "./cron";
 export * from "./correlations";
+export * from "./enrichment";
 export * from "./bootstrap-theme";
 export * from "./sync-schedule";

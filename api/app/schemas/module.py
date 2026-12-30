@@ -38,6 +38,12 @@ class Module(ModuleBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ObjectEnrichment(BaseModel):
+    """The enabled module to send an object to."""
+
+    module: str
+
+
 class ModuleQuery(BaseModel):
     module: str
     attribute: dict
