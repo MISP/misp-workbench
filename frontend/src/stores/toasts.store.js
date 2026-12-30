@@ -1,5 +1,9 @@
 import { defineStore } from "pinia";
 
+const DURATION_MS = 3000;
+// Errors take longer to read, and often say what to do next.
+const ERROR_DURATION_MS = 8000;
+
 export const useToastsStore = defineStore({
   id: "toasts",
   state: () => ({
@@ -8,8 +12,9 @@ export const useToastsStore = defineStore({
   }),
   actions: {
     push(msg, type = "info") {
-      if (type === "error") {
-        type = "text-bg-error";
+      const isError = type === "error" || type === "danger";
+      if (isError) {
+        type = "text-bg-danger";
       }
       if (type === "success") {
         type = "text-bg-success";
@@ -21,15 +26,20 @@ export const useToastsStore = defineStore({
         type = "text-bg-warning";
       }
 
+      // A page fires several requests at once: when they fail alike, say it once.
+      if (this.toasts.some((t) => t.message === msg && t.type === type)) return;
+
+      const id = (this.nextId += 1);
       this.toasts.push({
-        id: (this.nextId += 1),
+        id,
         message: msg,
         type: type,
       });
 
-      setTimeout(() => {
-        this.toasts.shift();
-      }, 3000);
+      setTimeout(
+        () => this.remove(id),
+        isError ? ERROR_DURATION_MS : DURATION_MS,
+      );
     },
     remove(id) {
       this.toasts = this.toasts.filter((toast) => toast.id !== id);
