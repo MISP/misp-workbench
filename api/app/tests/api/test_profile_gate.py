@@ -1,5 +1,7 @@
 import json
 import time
+from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi import status
@@ -7,13 +9,22 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.auth import auth
+from app.auth import auth, privileges
 from app.models import detection_profile as profile_models
+from app.models import edl as edl_models
 from app.models import export as export_models
 from app.models import notification as notification_models
+from app.models import organisation as organisation_models
 from app.models import profile_release as release_models
+from app.models import sink as sink_models
 from app.models import user as user_models
-from app.repositories import detection_profiles, exports, indicators, profile_gate
+from app.repositories import (
+    api_keys,
+    detection_profiles,
+    exports,
+    indicators,
+    profile_gate,
+)
 from app.schemas import detection_profile as profile_schemas
 from app.schemas import export as export_schemas
 from app.services.opensearch import get_opensearch_client
@@ -277,7 +288,9 @@ class TestProfileGate(ApiTester):
         db.expire_all()
         assert [r.status for r in self._releases(db)] == ["baseline", "held"]
 
-        seen = profile_gate.preview(db, self.profile_id)["fingerprint"]
+        seen = profile_gate.preview(db, self.profile_id, reviewer, lambda scope: False)[
+            "fingerprint"
+        ]
         approved = profile_gate.approve(db, self.profile_id, reviewer.id, seen)
         assert approved["added"] == 3
         db.expire_all()
@@ -522,6 +535,196 @@ class TestProfileGate(ApiTester):
         assert after["held"] is False
         assert after["changes"]["added"] == 0
         assert [r["status"] for r in after["releases"]][:2] == ["approved", "lifted"]
+
+    # ── Who sees what of a preview ───────────────────────────────────────
+
+    @staticmethod
+    def _viewer(user, *scopes):
+        """Someone with these scopes, and what their request may do."""
+        viewer = SimpleNamespace(
+            id=user.id, org_id=user.org_id, role=SimpleNamespace(scopes=list(scopes))
+        )
+        request = SimpleNamespace(state=SimpleNamespace(credential_scopes=list(scopes)))
+        return viewer, lambda scope: privileges.may(request, viewer, scope)
+
+    @pytest.fixture
+    def people(self, db: Session, organisation_1):
+        """Two of one organisation, and one of another."""
+        now = datetime.now(timezone.utc)
+        other_org = organisation_models.Organisation(
+            name="Gate other",
+            date_created=now,
+            date_modified=now,
+            created_by=1,
+            local=True,
+        )
+        db.add(other_org)
+        db.commit()
+        users = [
+            user_models.User(
+                org_id=org_id, role_id=3, email=f"{name}@gate.test", hashed_password="x"
+            )
+            for name, org_id in (
+                ("owner", organisation_1.id),
+                ("colleague", organisation_1.id),
+                ("outsider", other_org.id),
+            )
+        ]
+        db.add_all(users)
+        db.commit()
+        yield SimpleNamespace(owner=users[0], colleague=users[1], outsider=users[2])
+        db.rollback()
+        db.query(edl_models.Edl).delete()
+        db.query(sink_models.Sink).delete()
+        db.query(export_models.Export).delete()
+        db.query(release_models.ProfileRelease).delete()
+        for user in users:
+            db.delete(user)
+        db.commit()
+        db.query(organisation_models.Organisation).filter_by(id=other_org.id).delete()
+        db.commit()
+
+    def test_who_approved_is_audit_data(self, db: Session, people, organisation_1):
+        db.add(
+            release_models.ProfileRelease(
+                profile_id=self.profile_id,
+                status="approved",
+                members=1,
+                added=1,
+                removed=0,
+                user_id=people.owner.id,
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        db.commit()
+
+        def approver(user, *scopes):
+            viewer = self._viewer(user, "detection_profiles:read", *scopes)
+            (release,) = profile_gate.releases(db, self.profile_id, *viewer)
+            assert release["user_organisation"] == organisation_1.name
+            return release["user_email"]
+
+        assert approver(people.colleague) == "owner@gate.test"
+        assert approver(people.outsider) is None
+        assert approver(people.outsider, "audit_logs:admin") == "owner@gate.test"
+        assert approver(people.outsider, "*") == "owner@gate.test"
+
+    def test_outputs_of_others_are_only_counted(self, db: Session, people):
+        now = datetime.now(timezone.utc)
+        db.add_all(
+            [
+                export_models.Export(
+                    user_id=people.owner.id,
+                    name="Owner's export",
+                    query="",
+                    profile_id=self.profile_id,
+                    created_at=now,
+                ),
+                edl_models.Edl(
+                    org_id=people.owner.org_id,
+                    name="Owner's EDL",
+                    profile_id=self.profile_id,
+                    list_type="domain",
+                    vendor="generic",
+                    created_at=now,
+                ),
+                sink_models.Sink(
+                    name="Sink",
+                    type="webhook",
+                    filters={"profile_id": self.profile_id},
+                    created_at=now,
+                ),
+            ]
+        )
+        db.commit()
+        READ = ["exports:read", "edls:read", "sinks:read"]
+
+        def seen(user, *scopes):
+            shown, hidden = profile_gate.visible_consumers(
+                db, self.profile_id, *self._viewer(user, *scopes)
+            )
+            return {c["kind"] for c in shown}, hidden
+
+        everything = {"export", "edl", "sink"}
+        assert seen(people.owner, *READ) == (everything, {})
+        assert seen(people.colleague, *READ) == ({"edl", "sink"}, {"export": 1})
+        assert seen(people.outsider, *READ) == ({"sink"}, {"export": 1, "edl": 1})
+        assert seen(people.outsider, "*") == (everything, {})
+        # Theirs, but without the scopes to open them.
+        assert seen(people.owner, "detection_profiles:read") == (
+            set(),
+            {"export": 1, "edl": 1, "sink": 1},
+        )
+        # An approval still runs every output.
+        assert {c["kind"] for c in profile_gate.consumers(db, self.profile_id)} == (
+            everything
+        )
+
+        # The preview, as the API answers it, names none of the hidden ones.
+        viewer = self._viewer(people.outsider, "detection_profiles:read", *READ)
+        body = profile_schemas.ChangePreview.model_validate(
+            profile_gate.preview(db, self.profile_id, *viewer)
+        ).model_dump_json()
+        assert "Owner's" not in body
+        assert json.loads(body)["hidden_consumers"] == {"export": 1, "edl": 1}
+
+    def test_an_api_key_shows_no_more_than_its_scopes(
+        self, client: TestClient, db: Session, people
+    ):
+        """Even a full admin's, whose role alone would show everything."""
+        people.outsider.role_id = 1
+        now = datetime.now(timezone.utc)
+        db.add_all(
+            [
+                export_models.Export(
+                    user_id=people.owner.id,
+                    name="Owner's export",
+                    query="",
+                    profile_id=self.profile_id,
+                    created_at=now,
+                ),
+                release_models.ProfileRelease(
+                    profile_id=self.profile_id,
+                    status="approved",
+                    members=1,
+                    added=1,
+                    removed=0,
+                    user_id=people.owner.id,
+                    created_at=now,
+                ),
+            ]
+        )
+        db.commit()
+
+        def preview(*scopes):
+            _, token = api_keys.create_key(
+                db, people.outsider.id, "gate", ["detection_profiles:read", *scopes]
+            )
+            url = f"/detection-profiles/{self.profile_id}/changes"
+            headers = {"Authorization": f"Bearer {token}"}
+            seen = []
+            for answer in (
+                client.get(url, headers=headers),
+                client.post(url, json={"rules": {}}, headers=headers),
+            ):
+                assert answer.status_code == status.HTTP_200_OK, answer.text
+                body = answer.json()
+                seen.append(
+                    (
+                        body["releases"][0]["user_email"],
+                        [c["name"] for c in body["consumers"]],
+                        body["hidden_consumers"],
+                    )
+                )
+            assert seen[0] == seen[1]
+            return seen[0]
+
+        assert preview() == (None, [], {"export": 1})
+        assert preview("exports:read", "audit_logs:admin") == (
+            "owner@gate.test",
+            ["Owner's export"],
+            {},
+        )
 
     @pytest.mark.parametrize("scopes", [["detection_profiles:read"]])
     def test_approving_needs_the_scope(

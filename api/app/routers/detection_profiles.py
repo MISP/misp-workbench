@@ -1,5 +1,6 @@
 """Detection profiles shared by all outputs (see ``app.repositories.detection_profiles``)."""
 
+from functools import partial
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Security, status
@@ -8,6 +9,7 @@ from fastapi.security import SecurityScopes
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import privileges
 from app.auth.security import get_current_active_user
 from app.db.session import get_db
 from app.repositories import detection_profiles as profiles_repository
@@ -342,6 +344,7 @@ def delete_profile(
 )
 def preview_changes(
     profile_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["detection_profiles:read"]
@@ -350,7 +353,13 @@ def preview_changes(
     """What the profile's next run changes against its last release, whether
     the gate would hold it, and the recent runs."""
     _get_or_404(db, profile_id)
-    return profile_gate.preview(db, profile_id, your_lists=_your_lists(db, user))
+    return profile_gate.preview(
+        db,
+        profile_id,
+        user,
+        partial(privileges.may, request, user),
+        your_lists=_your_lists(db, user),
+    )
 
 
 @router.post(
@@ -359,7 +368,8 @@ def preview_changes(
 )
 def dry_run_changes(
     profile_id: int,
-    request: profile_schemas.ChangePreviewRequest,
+    dry_run: profile_schemas.ChangePreviewRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["detection_profiles:read"]
@@ -375,9 +385,14 @@ def dry_run_changes(
             "The profile attaches another organisation's warninglist: only "
             "admins dry-run it",
         )
-    _only_your_lists(db, user, request.rules)
+    _only_your_lists(db, user, dry_run.rules)
     return profile_gate.preview(
-        db, profile_id, rules=request.rules, your_lists=_your_lists(db, user)
+        db,
+        profile_id,
+        user,
+        partial(privileges.may, request, user),
+        rules=dry_run.rules,
+        your_lists=_your_lists(db, user),
     )
 
 
@@ -416,5 +431,9 @@ def approve_changes(
     )
     db.commit()
     return next(
-        r for r in profile_gate.releases(db, profile_id, 5) if r["id"] == released["id"]
+        r
+        for r in profile_gate.releases(
+            db, profile_id, user, partial(privileges.may, request, user), limit=5
+        )
+        if r["id"] == released["id"]
     )

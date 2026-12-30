@@ -44,6 +44,14 @@ def check_own_organisation(caller: user_models.User, org_id: int) -> None:
         )
 
 
+def may(request: Request, caller: user_models.User, scope: str) -> bool:
+    """Whether both the caller's role and the credential of this request
+    permit ``scope``: an API key shows no more than its own scopes allow,
+    whoever owns it."""
+    held = (list(caller.role.scopes or []), request.state.credential_scopes)
+    return all(role_has_scope(granted, scope) for granted in held)
+
+
 def _exceeding(
     request: Request, caller: user_models.User, scopes: list[str] | None
 ) -> list[str]:
@@ -54,13 +62,12 @@ def _exceeding(
     other permissions through the users it can edit, nor a token issued before
     its owner was demoted.
     """
-    held = (list(caller.role.scopes or []), request.state.credential_scopes)
     return [
         scope
         for scope in scopes or []
         if scope not in _OWN_ACCOUNT_SCOPES
         and not scope.startswith(_OWN_ACCOUNT_RESOURCE)
-        and not all(role_has_scope(granted, scope) for granted in held)
+        and not may(request, caller, scope)
     ]
 
 

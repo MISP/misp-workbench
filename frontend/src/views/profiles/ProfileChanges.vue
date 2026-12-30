@@ -37,6 +37,14 @@ const RISKS = {
   new_source: "only from a new source",
   low_score: "low score",
 };
+const KINDS = { export: "export", sink: "sink", edl: "EDL" };
+// Other people's outputs, told by number only: "2 exports, 1 EDL".
+const hiddenOutputs = computed(() =>
+  Object.entries(preview.value?.hidden_consumers || {})
+    .map(([kind, n]) => `${n} ${KINDS[kind] || kind}${n === 1 ? "" : "s"}`)
+    .join(", "),
+);
+
 const STATUS_CLASSES = {
   baseline: "text-bg-secondary",
   released: "text-bg-success",
@@ -462,7 +470,9 @@ load();
                   {{ r.members.toLocaleString() }}
                 </td>
                 <td>
-                  <span v-if="r.user_email">{{ r.user_email }}</span>
+                  <span v-if="r.user_email || r.user_organisation">{{
+                    r.user_email || r.user_organisation
+                  }}</span>
                   <span class="text-muted">{{ r.reasons.join("; ") }}</span>
                 </td>
               </tr>
@@ -500,7 +510,14 @@ load();
               >not gated</span
             >
           </li>
-          <li v-if="!preview.consumers.length" class="text-muted">
+          <li v-if="hiddenOutputs" class="text-muted">
+            {{ preview.consumers.length ? "And " : "" }}{{ hiddenOutputs }} you
+            can't open.
+          </li>
+          <li
+            v-if="!preview.consumers.length && !hiddenOutputs"
+            class="text-muted"
+          >
             No export, sink or EDL uses this profile yet.
           </li>
         </ul>
