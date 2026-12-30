@@ -57,6 +57,7 @@ function openAddObjectModal() {
           <ObjectActions
             :object="object"
             @object-deleted="handleObjectsUpdated"
+            @object-enriched="handleObjectsUpdated"
           />
         </div>
         <div class="card-body">

@@ -5,7 +5,7 @@ from app.db.session import get_db
 from app.repositories import modules as modules_repository
 from app.schemas import module as module_schemas
 from app.schemas import user as user_schemas
-from fastapi import APIRouter, Depends, Security
+from fastapi import APIRouter, Depends, HTTPException, Security, status
 from sqlalchemy.orm import Session
 
 router = APIRouter()
@@ -44,11 +44,14 @@ async def update_module(
 
 
 @router.post("/modules/query")
-async def query_module(
+def query_module(
     query: module_schemas.ModuleQuery,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["modules:query"]
     ),
 ):
-    return modules_repository.query_module(db, query=query)
+    try:
+        return modules_repository.query_module(db, query=query)
+    except modules_repository.ModuleNotEnabledError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error))

@@ -69,7 +69,7 @@ const FAKE_MODULES = [
 ];
 
 /**
- * Shodan-style enrichment response. Shape matches what EnrichAttributeModal
+ * Shodan-style enrichment response. Shape matches what EnrichModal
  * reads (`response.results.{Attribute, Object}`); QueryModuleModal just
  * stringifies whatever comes back, so the same payload feeds both screens.
  */
