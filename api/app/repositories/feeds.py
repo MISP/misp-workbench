@@ -22,6 +22,7 @@ from app.services.opensearch import get_opensearch_client
 from app.worker import tasks
 from fastapi import HTTPException, UploadFile, status
 from pymisp import MISPEvent
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 import csv
@@ -63,11 +64,13 @@ def _download(url: str, headers: dict) -> requests.Response:
 
 
 def get_feeds(db: Session, skip: int = 0, limit: int = 100):
-    return db.query(feed_models.Feed).offset(skip).limit(limit).all()
+    return db.scalars(select(feed_models.Feed).offset(skip).limit(limit)).all()
 
 
 def get_feed_by_id(db: Session, feed_id: int) -> feed_models.Feed:
-    return db.query(feed_models.Feed).filter(feed_models.Feed.id == feed_id).first()
+    return db.scalars(
+        select(feed_models.Feed).where(feed_models.Feed.id == feed_id).limit(1)
+    ).first()
 
 
 def _resolve_headers(
@@ -158,13 +161,13 @@ def update_feed(
 ) -> feed_models.Feed:
     # Locked and re-read: a concurrent update must not change the source
     # between checking that the stored headers may be kept and saving them.
-    db_feed = (
-        db.query(feed_models.Feed)
-        .filter(feed_models.Feed.id == feed_id)
-        .populate_existing()
+    db_feed = db.scalars(
+        select(feed_models.Feed)
+        .where(feed_models.Feed.id == feed_id)
         .with_for_update()
-        .first()
-    )
+        .limit(1)
+        .execution_options(populate_existing=True)
+    ).first()
 
     if db_feed is None:
         raise HTTPException(

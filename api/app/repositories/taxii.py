@@ -24,7 +24,7 @@ import uuid as uuid_module
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
-from sqlalchemy import func
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models import taxii as taxii_models
@@ -87,12 +87,12 @@ def sees_all(user) -> bool:
 
 
 def visible(db: Session, user, enabled_only: bool = False) -> list:
-    query = db.query(taxii_models.TaxiiCollection)
+    query = select(taxii_models.TaxiiCollection)
     if not sees_all(user):
-        query = query.filter(taxii_models.TaxiiCollection.org_id == user.org_id)
+        query = query.where(taxii_models.TaxiiCollection.org_id == user.org_id)
     if enabled_only:
-        query = query.filter(taxii_models.TaxiiCollection.enabled.is_(True))
-    return query.order_by(taxii_models.TaxiiCollection.title).all()
+        query = query.where(taxii_models.TaxiiCollection.enabled.is_(True))
+    return db.scalars(query.order_by(taxii_models.TaxiiCollection.title)).all()
 
 
 def get_collection(db: Session, user, collection_id: int):
@@ -104,26 +104,23 @@ def get_collection(db: Session, user, collection_id: int):
 
 def get_by_uuid(db: Session, user, collection_uuid: str):
     """An enabled collection the user may poll."""
-    collection = (
-        db.query(taxii_models.TaxiiCollection)
-        .filter(
+    collection = db.scalars(
+        select(taxii_models.TaxiiCollection).where(
             taxii_models.TaxiiCollection.uuid == collection_uuid,
             taxii_models.TaxiiCollection.enabled.is_(True),
         )
-        .one_or_none()
-    )
+    ).one_or_none()
     if collection is None or not (sees_all(user) or collection.org_id == user.org_id):
         raise CollectionNotFound(collection_uuid)
     return collection
 
 
 def using_profile(db: Session, profile_id: int) -> list:
-    return (
-        db.query(taxii_models.TaxiiCollection)
-        .filter(taxii_models.TaxiiCollection.profile_id == profile_id)
+    return db.scalars(
+        select(taxii_models.TaxiiCollection)
+        .where(taxii_models.TaxiiCollection.profile_id == profile_id)
         .order_by(taxii_models.TaxiiCollection.title)
-        .all()
-    )
+    ).all()
 
 
 def _check_profile(db: Session, profile_id: int) -> None:
@@ -184,8 +181,10 @@ def due(db: Session, now: Optional[datetime] = None) -> list:
     now = now or _now()
     return [
         c
-        for c in db.query(taxii_models.TaxiiCollection).filter(
-            taxii_models.TaxiiCollection.enabled.is_(True)
+        for c in db.scalars(
+            select(taxii_models.TaxiiCollection).where(
+                taxii_models.TaxiiCollection.enabled.is_(True)
+            )
         )
         if c.synced_at is None
         or _aware(c.synced_at) + timedelta(minutes=c.refresh_minutes) <= now
@@ -296,10 +295,10 @@ class _Writer:
         self.db = db
         self.collection = collection
         self.now = now
-        latest = (
-            db.query(func.max(taxii_models.TaxiiObject.date_added))
-            .filter(taxii_models.TaxiiObject.collection_id == collection.id)
-            .scalar()
+        latest = db.scalar(
+            select(func.max(taxii_models.TaxiiObject.date_added)).where(
+                taxii_models.TaxiiObject.collection_id == collection.id
+            )
         )
         self.clock = (
             max(now, _aware(latest) + timedelta(microseconds=1)) if latest else now
@@ -315,14 +314,12 @@ class _Writer:
         values = list(values)
         if not values:
             return []
-        return (
-            self.db.query(taxii_models.TaxiiObject)
-            .filter(
+        return self.db.scalars(
+            select(taxii_models.TaxiiObject).where(
                 taxii_models.TaxiiObject.collection_id == self.collection.id,
                 column.in_(values),
             )
-            .all()
-        )
+        ).all()
 
     def _store(self, row, stix: dict, indicator_uuid: Optional[str], active: bool):
         added = self._tick()
@@ -395,15 +392,17 @@ def _previous(db: Session, collection) -> str:
     redis.sadd(key, profile_membership.SENTINEL)
     batch = []
     query = (
-        db.query(taxii_models.TaxiiObject.indicator_uuid)
-        .filter(
+        select(taxii_models.TaxiiObject.indicator_uuid)
+        .where(
             taxii_models.TaxiiObject.collection_id == collection.id,
             taxii_models.TaxiiObject.active.is_(True),
             taxii_models.TaxiiObject.indicator_uuid.isnot(None),
         )
         .distinct()
     )
-    for (indicator_uuid,) in query.yield_per(profile_membership.CHUNK):
+    for (indicator_uuid,) in db.execute(
+        query.execution_options(yield_per=profile_membership.CHUNK)
+    ):
         batch.append(indicator_uuid)
         if len(batch) >= profile_membership.CHUNK:
             redis.sadd(key, *batch)
@@ -482,18 +481,22 @@ def _sync(db: Session, collection) -> None:
         diff.discard()
         get_redis_client().delete(previous)
 
-    db.query(taxii_models.TaxiiObject).filter(
-        taxii_models.TaxiiObject.collection_id == collection.id,
-        taxii_models.TaxiiObject.active.is_(False),
-        taxii_models.TaxiiObject.date_added
-        < started - timedelta(days=EXPIRED_RETENTION_DAYS),
-    ).delete(synchronize_session=False)
+    db.execute(
+        delete(taxii_models.TaxiiObject)
+        .where(
+            taxii_models.TaxiiObject.collection_id == collection.id,
+            taxii_models.TaxiiObject.active.is_(False),
+            taxii_models.TaxiiObject.date_added
+            < started - timedelta(days=EXPIRED_RETENTION_DAYS),
+        )
+        .execution_options(synchronize_session=False)
+    )
     db.flush()
     collection.member_count = members
-    collection.object_count = (
-        db.query(func.count(taxii_models.TaxiiObject.id))
-        .filter(taxii_models.TaxiiObject.collection_id == collection.id)
-        .scalar()
+    collection.object_count = db.scalar(
+        select(func.count(taxii_models.TaxiiObject.id)).where(
+            taxii_models.TaxiiObject.collection_id == collection.id
+        )
     )
     # Written while this ran: looked at again next time.
     collection.changes_since = int(started.timestamp()) - 1
@@ -540,24 +543,26 @@ def page(
     limit = min(limit or DEFAULT_LIMIT, MAX_LIMIT)
     if spec_versions and "2.1" not in spec_versions:
         return [], False
-    query = db.query(taxii_models.TaxiiObject).filter(
+    query = select(taxii_models.TaxiiObject).where(
         taxii_models.TaxiiObject.collection_id == collection.id
     )
     for bound in (added_after, after):
         if bound is not None:
-            query = query.filter(taxii_models.TaxiiObject.date_added > bound)
+            query = query.where(taxii_models.TaxiiObject.date_added > bound)
     if ids:
-        query = query.filter(taxii_models.TaxiiObject.stix_id.in_(ids))
+        query = query.where(taxii_models.TaxiiObject.stix_id.in_(ids))
     if types:
-        query = query.filter(taxii_models.TaxiiObject.stix_type.in_(types))
+        query = query.where(taxii_models.TaxiiObject.stix_type.in_(types))
     if versions:
         named = {"last", "first", "all"}
         stamps = [v for v in versions if v not in named]
         if stamps and not set(versions) & named:
-            query = query.filter(
+            query = query.where(
                 taxii_models.TaxiiObject.version.in_(
                     [timestamp(parse_timestamp(v)) for v in stamps]
                 )
             )
-    rows = query.order_by(taxii_models.TaxiiObject.date_added).limit(limit + 1).all()
+    rows = db.scalars(
+        query.order_by(taxii_models.TaxiiObject.date_added).limit(limit + 1)
+    ).all()
     return rows[:limit], len(rows) > limit

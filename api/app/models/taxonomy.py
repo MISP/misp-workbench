@@ -1,53 +1,62 @@
-import uuid
+from uuid import UUID, uuid4
+
+from sqlalchemy import ForeignKey
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database import Base
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String
-from sqlalchemy.orm import relationship
-from sqlalchemy.dialects.postgresql import UUID
+
 
 class Taxonomy(Base):
     __tablename__ = "taxonomies"
 
-    id = Column(Integer, primary_key=True, index=True)
-    uuid = Column(UUID(as_uuid=True), unique=True, default=uuid.uuid4)
-    namespace = Column(String, nullable=False)
-    description = Column(String, nullable=False)
-    version = Column(Integer, nullable=False)
-    enabled = Column(Boolean, nullable=False, default=False)
-    exclusive = Column(Boolean, nullable=False, default=False)
-    required = Column(Boolean, nullable=False, default=False)
-    highlighted = Column(Boolean, nullable=False, default=False)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    uuid: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), unique=True, default=uuid4
+    )
+    namespace: Mapped[str]
+    description: Mapped[str]
+    version: Mapped[int]
+    enabled: Mapped[bool] = mapped_column(default=False)
+    exclusive: Mapped[bool] = mapped_column(default=False)
+    required: Mapped[bool] = mapped_column(default=False)
+    highlighted: Mapped[bool] = mapped_column(default=False)
 
-    predicates = relationship("TaxonomyPredicate", lazy="subquery")
+    predicates: Mapped[list["TaxonomyPredicate"]] = relationship(lazy="subquery")
 
 
 class TaxonomyPredicate(Base):
     __tablename__ = "taxonomy_predicates"
 
-    id = Column(Integer, primary_key=True, index=True)
-    uuid = Column(UUID(as_uuid=True), unique=True, default=uuid.uuid4)
-    taxonomy_id = Column(
-        Integer, ForeignKey("taxonomies.id"), index=True, nullable=True
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    uuid: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), unique=True, default=uuid4
     )
-    value = Column(String, nullable=False)
-    expanded = Column(String, nullable=False)
-    colour = Column(String, nullable=False)
-    description = Column(String, nullable=False)
-    exclusive = Column(Boolean, nullable=False, default=False)
-    numerical_value = Column(Integer, index=True)
+    taxonomy_id: Mapped[int | None] = mapped_column(
+        ForeignKey("taxonomies.id"), index=True
+    )
+    value: Mapped[str]
+    expanded: Mapped[str]
+    colour: Mapped[str]
+    description: Mapped[str]
+    exclusive: Mapped[bool] = mapped_column(default=False)
+    numerical_value: Mapped[int | None] = mapped_column(index=True)
 
-    entries = relationship("TaxonomyEntry", lazy="subquery")
+    entries: Mapped[list["TaxonomyEntry"]] = relationship(lazy="subquery")
 
 
 class TaxonomyEntry(Base):
     __tablename__ = "taxonomy_entries"
 
-    id = Column(Integer, primary_key=True, index=True)
-    uuid = Column(UUID(as_uuid=True), unique=True, default=uuid.uuid4)
-    taxonomy_predicate_id = Column(
-        Integer, ForeignKey("taxonomy_predicates.id"), index=True, nullable=True
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    uuid: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), unique=True, default=uuid4
     )
-    value = Column(String, nullable=False)
-    expanded = Column(String, nullable=False)
-    colour = Column(String, nullable=False)
-    description = Column(String, nullable=False)
-    numerical_value = Column(Integer, index=True)
+    taxonomy_predicate_id: Mapped[int | None] = mapped_column(
+        ForeignKey("taxonomy_predicates.id"), index=True
+    )
+    value: Mapped[str]
+    expanded: Mapped[str]
+    colour: Mapped[str]
+    description: Mapped[str]
+    numerical_value: Mapped[int | None] = mapped_column(index=True)

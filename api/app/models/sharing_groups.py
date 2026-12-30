@@ -1,49 +1,64 @@
-import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
+
+from sqlalchemy import ForeignKey
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
-from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import relationship
+
+if TYPE_CHECKING:
+    from app.models.organisation import Organisation
+    from app.models.server import Server
 
 
 class SharingGroup(Base):
     __tablename__ = "sharing_groups"
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String)
-    releasability = Column(String)
-    description = Column(String)
-    uuid = Column(UUID(as_uuid=True), unique=True, default=uuid.uuid4)
-    organisation_uuid = Column(UUID(as_uuid=True))
-    org_id = Column(Integer, ForeignKey("organisations.id"), nullable=False)
-    sync_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
-    active = Column(Boolean, nullable=False, default=True)
-    created = Column(DateTime, nullable=False)
-    modified = Column(DateTime, nullable=False)
-    local = Column(Boolean, nullable=False, default=False)
-    roaming = Column(Boolean, nullable=False, default=False)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    name: Mapped[str | None]
+    releasability: Mapped[str | None]
+    description: Mapped[str | None]
+    uuid: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), unique=True, default=uuid4
+    )
+    organisation_uuid: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    org_id: Mapped[int] = mapped_column(ForeignKey("organisations.id"))
+    sync_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    active: Mapped[bool] = mapped_column(default=True)
+    created: Mapped[datetime]
+    modified: Mapped[datetime]
+    local: Mapped[bool] = mapped_column(default=False)
+    roaming: Mapped[bool] = mapped_column(default=False)
 
-    sharing_group_organisations = relationship("SharingGroupOrganisation", lazy="joined")
-    sharing_group_servers = relationship("SharingGroupServer", lazy="joined")
+    sharing_group_organisations: Mapped[list["SharingGroupOrganisation"]] = (
+        relationship(lazy="joined")
+    )
+    sharing_group_servers: Mapped[list["SharingGroupServer"]] = relationship(
+        lazy="joined"
+    )
 
 
 class SharingGroupOrganisation(Base):
     __tablename__ = "sharing_group_orgs"
 
-    id = Column(Integer, primary_key=True, index=True)
-    sharing_group_id = Column(Integer, ForeignKey("sharing_groups.id"), nullable=False)
-    org_id = Column(Integer, ForeignKey("organisations.id"), nullable=False)
-    extend = Column(Boolean, nullable=False, default=False)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    sharing_group_id: Mapped[int] = mapped_column(ForeignKey("sharing_groups.id"))
+    org_id: Mapped[int] = mapped_column(ForeignKey("organisations.id"))
+    extend: Mapped[bool] = mapped_column(default=False)
 
-    organisation = relationship("Organisation")
+    organisation: Mapped["Organisation"] = relationship()
 
 
 class SharingGroupServer(Base):
     __tablename__ = "sharing_group_servers"
 
-    id = Column(Integer, primary_key=True, index=True)
-    sharing_group_id = Column(Integer, ForeignKey("sharing_groups.id"), nullable=False)
-    server_id = Column(Integer, ForeignKey("servers.id"), nullable=False)
-    all_orgs = Column(Boolean, nullable=False, default=False)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    sharing_group_id: Mapped[int] = mapped_column(ForeignKey("sharing_groups.id"))
+    server_id: Mapped[int] = mapped_column(ForeignKey("servers.id"))
+    all_orgs: Mapped[bool] = mapped_column(default=False)
 
-    server = relationship("Server")
+    server: Mapped["Server"] = relationship()

@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from app.models import module as module_models
 from app.schemas import module as module_schemas
 from app.settings import Settings, get_settings
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,7 @@ def get_modules(db: Session, enabled: bool = None):
     rawModules = json.loads(req.text)
 
     # get configured modules from db
-    db_module_configs = db.query(module_models.ModuleSettings).all()
+    db_module_configs = db.scalars(select(module_models.ModuleSettings)).all()
 
     for rawModule in rawModules:
         moduleMeta = module_schemas.ModuleMeta(
@@ -104,11 +105,9 @@ def get_modules(db: Session, enabled: bool = None):
 
 
 def get_module_config(db: Session, module_name: str):
-    db_module_config = (
-        db.query(module_models.ModuleSettings)
-        .filter_by(module_name=module_name)
-        .first()
-    )
+    db_module_config = db.scalars(
+        select(module_models.ModuleSettings).filter_by(module_name=module_name).limit(1)
+    ).first()
 
     return db_module_config if db_module_config else None
 

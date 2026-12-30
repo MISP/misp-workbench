@@ -7,8 +7,8 @@ from app.models import taxonomy as taxonomies_models
 from app.schemas import taxonomy as taxonomies_schemas
 from fastapi import HTTPException, Query, status
 from fastapi_pagination.ext.sqlalchemy import paginate
+from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
-from sqlalchemy.sql import insert, select, update
 
 logger = logging.getLogger(__name__)
 
@@ -36,19 +36,19 @@ def get_taxonomies(
 
 
 def get_taxonomy_by_id(db: Session, taxonomy_id: int) -> taxonomies_models.Taxonomy:
-    return (
-        db.query(taxonomies_models.Taxonomy)
-        .filter(taxonomies_models.Taxonomy.id == taxonomy_id)
-        .first()
-    )
+    return db.scalars(
+        select(taxonomies_models.Taxonomy)
+        .where(taxonomies_models.Taxonomy.id == taxonomy_id)
+        .limit(1)
+    ).first()
 
 
 def get_taxonomy_by_uuid(db: Session, taxonomy_uuid: str) -> taxonomies_models.Taxonomy:
-    return (
-        db.query(taxonomies_models.Taxonomy)
-        .filter(taxonomies_models.Taxonomy.uuid == str(taxonomy_uuid))
-        .first()
-    )
+    return db.scalars(
+        select(taxonomies_models.Taxonomy)
+        .where(taxonomies_models.Taxonomy.uuid == str(taxonomy_uuid))
+        .limit(1)
+    ).first()
 
 
 def _predicate_row(taxonomy_id: int, raw_predicate: dict) -> dict:
@@ -175,13 +175,13 @@ def update_taxonomies(db: Session, taxonomies_dir: str = TAXONOMIES_DIR):
                 raw_taxonomy = json.load(f)
 
             # check if the taxonomy exists
-            db_taxonomy = (
-                db.query(taxonomies_models.Taxonomy)
-                .filter(
+            db_taxonomy = db.scalars(
+                select(taxonomies_models.Taxonomy)
+                .where(
                     taxonomies_models.Taxonomy.namespace == raw_taxonomy["namespace"]
                 )
-                .first()
-            )
+                .limit(1)
+            ).first()
 
             if db_taxonomy is None:
                 db_taxonomy = taxonomies_models.Taxonomy(

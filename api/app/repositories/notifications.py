@@ -5,7 +5,7 @@ from app.models import hunt as hunt_models
 from app.models import notification as notification_models
 from app.models import organisation as organisation_models
 from app.repositories import user_settings as user_settings_repository
-from sqlalchemy import select, update, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.orm import Session
 from fastapi_pagination.ext.sqlalchemy import paginate
 from datetime import datetime, timezone
@@ -52,14 +52,14 @@ def mark_notification_as_read(
         db.execute(stmt)
         db.commit()
     else:
-        notification = (
-            db.query(notification_models.Notification)
-            .filter(
+        notification = db.scalars(
+            select(notification_models.Notification)
+            .where(
                 notification_models.Notification.id == notification_id,
                 notification_models.Notification.user_id == user_id,
             )
-            .first()
-        )
+            .limit(1)
+        ).first()
 
         if not notification:
             return None
@@ -73,14 +73,14 @@ def mark_notification_as_read(
 
 def unfollow_notification(db: Session, notification_id: int, user_id: int):
 
-    notification = (
-        db.query(notification_models.Notification)
-        .filter(
+    notification = db.scalars(
+        select(notification_models.Notification)
+        .where(
             notification_models.Notification.id == notification_id,
             notification_models.Notification.user_id == user_id,
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
 
     if not notification:
         return None
@@ -187,11 +187,11 @@ def create_event_notifications(db: Session, type: str, event):
     """Create notifications for users following the organisation or event."""
 
     # Get event organisation
-    organisation = (
-        db.query(organisation_models.Organisation)
-        .filter(organisation_models.Organisation.id == event.orgc_id)
-        .first()
-    )
+    organisation = db.scalars(
+        select(organisation_models.Organisation)
+        .where(organisation_models.Organisation.id == event.orgc_id)
+        .limit(1)
+    ).first()
 
     if not organisation:
         return []
@@ -526,22 +526,24 @@ def create_correlation_notifications_bulk(
 
 
 def delete_all_notifications(db: Session, user_id: int):
-    db.query(notification_models.Notification).filter(
-        notification_models.Notification.user_id == user_id,
-    ).delete()
+    db.execute(
+        delete(notification_models.Notification).where(
+            notification_models.Notification.user_id == user_id,
+        )
+    )
     db.commit()
     return {"status": "success"}
 
 
 def delete_notification(db: Session, notification_id: int, user_id: int):
-    notification = (
-        db.query(notification_models.Notification)
-        .filter(
+    notification = db.scalars(
+        select(notification_models.Notification)
+        .where(
             notification_models.Notification.id == notification_id,
             notification_models.Notification.user_id == user_id,
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
 
     if not notification:
         return None
@@ -688,7 +690,7 @@ def create_profile_held_notifications(
 
     reviewers = [
         u
-        for u in db.query(user_models.User)
+        for u in db.scalars(select(user_models.User))
         if not u.disabled
         and u.role is not None
         and role_has_scope(list(u.role.scopes or []), "indicators:review")

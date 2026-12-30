@@ -8,9 +8,8 @@ from fastapi import HTTPException, Query, status
 from fastapi_pagination.ext.sqlalchemy import paginate
 from opensearchpy.exceptions import NotFoundError
 from pymisp import MISPTag
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from sqlalchemy.sql import select
 
 
 def get_tags(db: Session, hidden: bool = Query(None), filter: str = Query(None)):
@@ -28,7 +27,9 @@ def get_tags(db: Session, hidden: bool = Query(None), filter: str = Query(None))
 
 
 def get_tag_by_id(db: Session, tag_id: int):
-    return db.query(tag_models.Tag).filter(tag_models.Tag.id == tag_id).first()
+    return db.scalars(
+        select(tag_models.Tag).where(tag_models.Tag.id == tag_id).limit(1)
+    ).first()
 
 
 def get_or_create_tag_by_name(db: Session, tag_name: str) -> tag_models.Tag:
@@ -285,8 +286,8 @@ def capture_tag(db: Session, tag: MISPTag, user: user_models.User) -> tag_models
 
 
 def get_tag_by_name(db: Session, tag_name: str):
-    return (
-        db.query(tag_models.Tag)
-        .filter(func.lower(tag_models.Tag.name) == func.lower(tag_name))
-        .first()
-    )
+    return db.scalars(
+        select(tag_models.Tag)
+        .where(func.lower(tag_models.Tag.name) == func.lower(tag_name))
+        .limit(1)
+    ).first()

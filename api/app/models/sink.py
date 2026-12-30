@@ -1,13 +1,7 @@
-from sqlalchemy import (
-    JSON,
-    BigInteger,
-    Boolean,
-    Column,
-    DateTime,
-    Integer,
-    String,
-    Text,
-)
+from datetime import datetime
+
+from sqlalchemy import JSON, BigInteger, DateTime, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
@@ -23,21 +17,23 @@ class Sink(Base):
 
     __tablename__ = "sinks"
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(255), nullable=False)
-    type = Column(String(32), nullable=False)
-    enabled = Column(Boolean, nullable=False, default=True, server_default="true")
-    config = Column(JSON, nullable=False, default=dict)
-    filters = Column(JSON, nullable=False, default=dict)
-    created_at = Column(DateTime(timezone=True), nullable=False)
-    updated_at = Column(DateTime(timezone=True), nullable=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    type: Mapped[str] = mapped_column(String(32))
+    enabled: Mapped[bool] = mapped_column(default=True, server_default="true")
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    filters: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Delivery status.
-    last_attempt_at = Column(DateTime(timezone=True), nullable=True)
-    last_success_at = Column(DateTime(timezone=True), nullable=True)
-    last_error = Column(Text, nullable=True)
-    last_error_at = Column(DateTime(timezone=True), nullable=True)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Attributes delivered over the sink's lifetime.
-    delivered_count = Column(BigInteger, nullable=False, default=0, server_default="0")
+    delivered_count: Mapped[int] = mapped_column(
+        BigInteger, default=0, server_default="0"
+    )
     # Deliveries that failed for good, after their retries ran out.
-    failed_count = Column(Integer, nullable=False, default=0, server_default="0")
+    failed_count: Mapped[int] = mapped_column(default=0, server_default="0")

@@ -39,6 +39,7 @@ import uuid
 from typing import Iterable, Iterator, Optional
 
 from opensearchpy import helpers as opensearch_helpers
+from sqlalchemy import select
 
 from app.repositories import stream_exports
 from app.services import scoring
@@ -232,9 +233,11 @@ def _organisation_names() -> dict[int, str]:
     with SessionLocal() as db:
         return {
             org_id: name
-            for org_id, name in db.query(
-                organisation_models.Organisation.id,
-                organisation_models.Organisation.name,
+            for org_id, name in db.execute(
+                select(
+                    organisation_models.Organisation.id,
+                    organisation_models.Organisation.name,
+                )
             )
         }
 

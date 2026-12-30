@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Optional
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import engine
@@ -90,11 +91,11 @@ def _open_case(client: fi.FlowintelClient, config: dict, event: dict) -> int:
 def _case(
     db: Session, client: fi.FlowintelClient, sink_id: int, config: dict, event: dict
 ) -> flowintel_models.FlowintelCase:
-    link = (
-        db.query(flowintel_models.FlowintelCase)
+    link = db.scalars(
+        select(flowintel_models.FlowintelCase)
         .filter_by(sink_id=sink_id, event_uuid=event["uuid"])
-        .first()
-    )
+        .limit(1)
+    ).first()
     if link is not None and client.case(link.case_id) is not None:
         return link
     case_id = _open_case(client, config, event)
@@ -241,12 +242,12 @@ def verdicts(link, attributes: list[dict], confirm_flagged: bool) -> dict:
 
 def _reporter(db: Session):
     """Sightings are reported as the local organisation's."""
-    organisation = (
-        db.query(organisation_models.Organisation)
-        .filter(organisation_models.Organisation.local.is_(True))
+    organisation = db.scalars(
+        select(organisation_models.Organisation)
+        .where(organisation_models.Organisation.local.is_(True))
         .order_by(organisation_models.Organisation.id)
-        .first()
-    )
+        .limit(1)
+    ).first()
     return SimpleNamespace(
         organisation=SimpleNamespace(
             name=organisation.name if organisation else "misp-workbench"
@@ -259,7 +260,9 @@ def poll_sink(db: Session, sink: sink_models.Sink) -> int:
     from app.repositories import sightings as sightings_repository
 
     config = sink.config or {}
-    links = db.query(flowintel_models.FlowintelCase).filter_by(sink_id=sink.id).all()
+    links = db.scalars(
+        select(flowintel_models.FlowintelCase).filter_by(sink_id=sink.id)
+    ).all()
     if not links:
         return 0
     client = fi.FlowintelClient(config)
@@ -317,22 +320,23 @@ def poll_sink(db: Session, sink: sink_models.Sink) -> int:
 def feedback_sinks(db: Session) -> list[int]:
     return [
         sink.id
-        for sink in db.query(sink_models.Sink).filter_by(type="flowintel", enabled=True)
+        for sink in db.scalars(
+            select(sink_models.Sink).filter_by(type="flowintel", enabled=True)
+        )
         if (sink.config or {}).get("feedback", True)
     ]
 
 
 def links_for_event(db: Session, event_uuid: str) -> list[dict]:
     """The cases an event has, one per Flowintel sink: the link back."""
-    rows = (
-        db.query(flowintel_models.FlowintelCase, sink_models.Sink)
+    rows = db.execute(
+        select(flowintel_models.FlowintelCase, sink_models.Sink)
         .join(
             sink_models.Sink,
             sink_models.Sink.id == flowintel_models.FlowintelCase.sink_id,
         )
-        .filter(flowintel_models.FlowintelCase.event_uuid == event_uuid)
-        .all()
-    )
+        .where(flowintel_models.FlowintelCase.event_uuid == event_uuid)
+    ).all()
     return [
         {
             "sink_id": sink.id,
@@ -352,8 +356,8 @@ def links_for_event(db: Session, event_uuid: str) -> list[dict]:
 def get_link(
     db: Session, sink_id: int, event_uuid: str
 ) -> Optional[flowintel_models.FlowintelCase]:
-    return (
-        db.query(flowintel_models.FlowintelCase)
+    return db.scalars(
+        select(flowintel_models.FlowintelCase)
         .filter_by(sink_id=sink_id, event_uuid=event_uuid)
-        .first()
-    )
+        .limit(1)
+    ).first()

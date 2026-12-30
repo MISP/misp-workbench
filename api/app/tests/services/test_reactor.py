@@ -89,8 +89,6 @@ class TestTriggerMatching:
         active = MagicMock(status="active", triggers=[{"resource_type": "event", "action": "created"}])
         unrelated = MagicMock(status="active", triggers=[{"resource_type": "attribute", "action": "created"}])
         db = MagicMock()
-        # SQLAlchemy chain: db.query(...).filter(...).all()
-        chain = db.query.return_value.filter.return_value
-        chain.all.return_value = [active, unrelated]
+        db.scalars.return_value.all.return_value = [active, unrelated]
         result = triggers.list_active_scripts_for(db, "event", "created")
         assert result == [active]

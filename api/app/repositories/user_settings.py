@@ -1,21 +1,22 @@
 from app.models import user_setting as user_settings_models
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 
 def get_user_settings(db: Session, user_id: str):
-    return (
-        db.query(user_settings_models.UserSetting)
-        .filter(user_settings_models.UserSetting.user_id == user_id)
-        .all()
-    )
+    return db.scalars(
+        select(user_settings_models.UserSetting).where(
+            user_settings_models.UserSetting.user_id == user_id
+        )
+    ).all()
 
 def get_user_setting(db: Session, user_id: int, namespace: str):
-    return (
-        db.query(user_settings_models.UserSetting)
-        .filter(user_settings_models.UserSetting.user_id == user_id)
-        .filter(user_settings_models.UserSetting.namespace == namespace)
-        .first()
-    )
+    return db.scalars(
+        select(user_settings_models.UserSetting)
+        .where(user_settings_models.UserSetting.user_id == user_id)
+        .where(user_settings_models.UserSetting.namespace == namespace)
+        .limit(1)
+    ).first()
 
 
 def set_user_setting(db: Session, user_id: str, namespace: str, value: dict):
@@ -33,7 +34,9 @@ def set_user_setting(db: Session, user_id: str, namespace: str, value: dict):
 
 
 def delete_user_setting(db: Session, user_id: str, namespace: str):
-    db.query(user_settings_models.UserSetting).filter_by(
-        user_id=user_id, namespace=namespace
-    ).delete()
+    db.execute(
+        delete(user_settings_models.UserSetting).filter_by(
+            user_id=user_id, namespace=namespace
+        )
+    )
     db.commit()

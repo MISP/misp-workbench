@@ -14,6 +14,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Iterator, Optional
 
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models import sink as sink_models
@@ -38,11 +39,15 @@ def _now() -> datetime:
 
 
 def get_sinks(db: Session) -> list[sink_models.Sink]:
-    return db.query(sink_models.Sink).order_by(sink_models.Sink.name.asc()).all()
+    return db.scalars(
+        select(sink_models.Sink).order_by(sink_models.Sink.name.asc())
+    ).all()
 
 
 def get_sink(db: Session, sink_id: int) -> Optional[sink_models.Sink]:
-    return db.query(sink_models.Sink).filter(sink_models.Sink.id == sink_id).first()
+    return db.scalars(
+        select(sink_models.Sink).where(sink_models.Sink.id == sink_id).limit(1)
+    ).first()
 
 
 def _check_profile(db: Session, filters, sink_type: Optional[str] = None) -> None:
@@ -197,9 +202,9 @@ def dispatch_published_event(db: Session, event_uuid: str) -> int:
     # schedule, not event by event.
     sink_ids = [
         sink.id
-        for sink in db.query(sink_models.Sink)
-        .filter(sink_models.Sink.enabled.is_(True))
-        .all()
+        for sink in db.scalars(
+            select(sink_models.Sink).where(sink_models.Sink.enabled.is_(True))
+        ).all()
         if not (sink.filters or {}).get("sync_membership")
     ]
     for sink_id in sink_ids:
@@ -534,9 +539,9 @@ def membership_sinks(db: Session) -> list[int]:
     """Enabled sinks that keep in step with a profile's members."""
     return [
         sink.id
-        for sink in db.query(sink_models.Sink)
-        .filter(sink_models.Sink.enabled.is_(True))
-        .all()
+        for sink in db.scalars(
+            select(sink_models.Sink).where(sink_models.Sink.enabled.is_(True))
+        ).all()
         if (sink.filters or {}).get("sync_membership")
         and (sink.filters or {}).get("profile_id") is not None
     ]
@@ -685,14 +690,18 @@ def forget_membership(sink_id: int) -> None:
 
 def record_success(db: Session, sink_id: int, delivered: int) -> None:
     now = _now()
-    db.query(sink_models.Sink).filter(sink_models.Sink.id == sink_id).update(
-        {
-            sink_models.Sink.last_attempt_at: now,
-            sink_models.Sink.last_success_at: now,
-            sink_models.Sink.delivered_count: sink_models.Sink.delivered_count
-            + delivered,
-        },
-        synchronize_session=False,
+    db.execute(
+        update(sink_models.Sink)
+        .where(sink_models.Sink.id == sink_id)
+        .values(
+            {
+                sink_models.Sink.last_attempt_at: now,
+                sink_models.Sink.last_success_at: now,
+                sink_models.Sink.delivered_count: sink_models.Sink.delivered_count
+                + delivered,
+            }
+        )
+        .execution_options(synchronize_session=False)
     )
     db.commit()
 
@@ -707,8 +716,11 @@ def record_failure(db: Session, sink_id: int, error: str, final: bool) -> None:
     }
     if final:
         values[sink_models.Sink.failed_count] = sink_models.Sink.failed_count + 1
-    db.query(sink_models.Sink).filter(sink_models.Sink.id == sink_id).update(
-        values, synchronize_session=False
+    db.execute(
+        update(sink_models.Sink)
+        .where(sink_models.Sink.id == sink_id)
+        .values(values)
+        .execution_options(synchronize_session=False)
     )
     db.commit()
 

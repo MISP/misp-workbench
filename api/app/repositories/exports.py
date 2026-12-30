@@ -109,14 +109,14 @@ def get_exports(
 
 
 def get_export_by_id(db: Session, export_id: int, user_id: int) -> export_models.Export:
-    return (
-        db.query(export_models.Export)
-        .filter(
+    return db.scalars(
+        select(export_models.Export)
+        .where(
             export_models.Export.id == export_id,
             export_models.Export.user_id == user_id,
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
 
 
 def _check_profile(db: Session, export: export_schemas.ExportCreate) -> None:
@@ -294,11 +294,11 @@ def requeue_export(
 
 
 def set_celery_task_id(db: Session, export_id: int, task_id: str) -> None:
-    db_export = (
-        db.query(export_models.Export)
-        .filter(export_models.Export.id == export_id)
-        .first()
-    )
+    db_export = db.scalars(
+        select(export_models.Export)
+        .where(export_models.Export.id == export_id)
+        .limit(1)
+    ).first()
     if db_export is not None:
         db_export.celery_task_id = task_id
         db.commit()
@@ -451,12 +451,11 @@ def _to_misp_json(
 
 
 def _deltas(db: Session, export_id: int) -> list[export_models.ExportDelta]:
-    return (
-        db.query(export_models.ExportDelta)
-        .filter(export_models.ExportDelta.export_id == export_id)
+    return db.scalars(
+        select(export_models.ExportDelta)
+        .where(export_models.ExportDelta.export_id == export_id)
         .order_by(export_models.ExportDelta.seq.asc())
-        .all()
-    )
+    ).all()
 
 
 def get_feed_deltas(
@@ -782,11 +781,11 @@ def run_export(db: Session, export_id: int) -> None:
     Updates the row's status as it progresses. Any failure is recorded on the
     row rather than raised, so the job is observable via the API.
     """
-    db_export = (
-        db.query(export_models.Export)
-        .filter(export_models.Export.id == export_id)
-        .first()
-    )
+    db_export = db.scalars(
+        select(export_models.Export)
+        .where(export_models.Export.id == export_id)
+        .limit(1)
+    ).first()
     if db_export is None:
         logger.error("run_export: export %s not found", export_id)
         return
@@ -832,11 +831,11 @@ def run_export(db: Session, export_id: int) -> None:
     except Exception as e:
         logger.exception("Export %s failed", export_id)
         db.rollback()
-        db_export = (
-            db.query(export_models.Export)
-            .filter(export_models.Export.id == export_id)
-            .first()
-        )
+        db_export = db.scalars(
+            select(export_models.Export)
+            .where(export_models.Export.id == export_id)
+            .limit(1)
+        ).first()
         if db_export is not None:
             db_export.status = "failed"
             db_export.error = str(e)
@@ -876,12 +875,11 @@ def create_token(db: Session, db_export, data: export_schemas.ExportTokenCreate,
 
 
 def tokens_of(db: Session, db_export) -> list:
-    return (
-        db.query(export_models.ExportToken)
-        .filter(export_models.ExportToken.export_id == db_export.id)
+    return db.scalars(
+        select(export_models.ExportToken)
+        .where(export_models.ExportToken.export_id == db_export.id)
         .order_by(export_models.ExportToken.created_at.desc())
-        .all()
-    )
+    ).all()
 
 
 def get_token(db: Session, db_export, token_id: int):
@@ -902,11 +900,11 @@ def find_token(db: Session, value: str):
 
     if not value.startswith(EXPORT_TOKEN_PREFIX) or len(value) > 128:
         return None
-    return (
-        db.query(export_models.ExportToken)
-        .filter(export_models.ExportToken.token_hash == hash_token(value))
-        .first()
-    )
+    return db.scalars(
+        select(export_models.ExportToken)
+        .where(export_models.ExportToken.token_hash == hash_token(value))
+        .limit(1)
+    ).first()
 
 
 # ── Preview ───────────────────────────────────────────────────────────────

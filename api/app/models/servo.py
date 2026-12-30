@@ -1,5 +1,8 @@
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
 
@@ -14,20 +17,18 @@ class Servo(Base):
 
     __tablename__ = "servos"
 
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
-    )
-    name = Column(String(255), nullable=False)
-    slug = Column(String(255), nullable=False, unique=True, index=True)
-    description = Column(Text, nullable=True)
-    processors = Column(JSONB, nullable=False, default=list, server_default="[]")
-    target_index = Column(String(255), nullable=False, default="misp-attributes")
-    enabled = Column(Boolean, nullable=False, default=True, server_default="true")
-    position = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime(timezone=True), nullable=False)
-    updated_at = Column(DateTime(timezone=True), nullable=True)
-    last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(255))
+    slug: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    processors: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    target_index: Mapped[str] = mapped_column(String(255), default="misp-attributes")
+    enabled: Mapped[bool] = mapped_column(default=True, server_default="true")
+    position: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def drops_documents(self) -> bool:
@@ -55,20 +56,20 @@ class ServoRun(Base):
 
     __tablename__ = "servo_runs"
 
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
     )
     # Lucene filter the operator scoped the run to; empty means every attribute.
-    filter_query = Column(Text, nullable=True)
-    status = Column(String(32), nullable=False, default="queued", index=True)
+    filter_query: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
     # OpenSearch's own task id, e.g. "bqDK0KuGSnGylyPBiuetgg:14721".
-    opensearch_task_id = Column(String(128), nullable=True)
-    celery_task_id = Column(String(128), nullable=True)
-    total = Column(Integer, nullable=False, default=0)
-    updated = Column(Integer, nullable=False, default=0)
-    failure_count = Column(Integer, nullable=False, default=0)
-    error = Column(Text, nullable=True)
-    created_at = Column(DateTime(timezone=True), nullable=False)
-    started_at = Column(DateTime(timezone=True), nullable=True)
-    finished_at = Column(DateTime(timezone=True), nullable=True)
+    opensearch_task_id: Mapped[str | None] = mapped_column(String(128))
+    celery_task_id: Mapped[str | None] = mapped_column(String(128))
+    total: Mapped[int] = mapped_column(default=0)
+    updated: Mapped[int] = mapped_column(default=0)
+    failure_count: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

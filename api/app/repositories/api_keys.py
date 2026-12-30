@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Optional
 
 from app.models import api_key as api_key_models
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 TOKEN_BYTES = 20  # 40 hex chars, MISP-compatible auth key format
@@ -18,40 +19,39 @@ def hash_token(token: str) -> str:
 
 
 def list_keys_for_user(db: Session, user_id: int) -> list[api_key_models.ApiKey]:
-    return (
-        db.query(api_key_models.ApiKey)
-        .filter(api_key_models.ApiKey.user_id == user_id)
+    return db.scalars(
+        select(api_key_models.ApiKey)
+        .where(api_key_models.ApiKey.user_id == user_id)
         .order_by(api_key_models.ApiKey.created_at.desc())
-        .all()
-    )
+    ).all()
 
 
 def list_keys_admin(
     db: Session, user_id: Optional[int] = None
 ) -> list[api_key_models.ApiKey]:
-    q = db.query(api_key_models.ApiKey)
+    q = select(api_key_models.ApiKey)
     if user_id is not None:
-        q = q.filter(api_key_models.ApiKey.user_id == user_id)
-    return q.order_by(api_key_models.ApiKey.created_at.desc()).all()
+        q = q.where(api_key_models.ApiKey.user_id == user_id)
+    return db.scalars(q.order_by(api_key_models.ApiKey.created_at.desc())).all()
 
 
 def get_key_by_id(
     db: Session, key_id: int, user_id: Optional[int] = None
 ) -> Optional[api_key_models.ApiKey]:
-    q = db.query(api_key_models.ApiKey).filter(api_key_models.ApiKey.id == key_id)
+    q = select(api_key_models.ApiKey).where(api_key_models.ApiKey.id == key_id)
     if user_id is not None:
-        q = q.filter(api_key_models.ApiKey.user_id == user_id)
-    return q.first()
+        q = q.where(api_key_models.ApiKey.user_id == user_id)
+    return db.scalars(q.limit(1)).first()
 
 
 def get_key_by_token(
     db: Session, token: str
 ) -> Optional[api_key_models.ApiKey]:
-    return (
-        db.query(api_key_models.ApiKey)
-        .filter(api_key_models.ApiKey.hashed_token == hash_token(token))
-        .first()
-    )
+    return db.scalars(
+        select(api_key_models.ApiKey)
+        .where(api_key_models.ApiKey.hashed_token == hash_token(token))
+        .limit(1)
+    ).first()
 
 
 def create_key(

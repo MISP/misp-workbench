@@ -40,8 +40,7 @@ from fastmcp.server.auth import AccessToken, TokenVerifier
 from fastmcp.server.dependencies import get_access_token
 from jwt import decode as jwt_decode
 from jwt.exceptions import InvalidTokenError
-from sqlalchemy import func
-from sqlalchemy.sql import select
+from sqlalchemy import func, select
 
 logger = logging.getLogger(__name__)
 
@@ -950,11 +949,11 @@ def list_hunts(filter: Optional[str] = None) -> list[dict]:
     logger.debug(f"Listing hunts with filter: {filter}")
     db = SessionLocal()
     try:
-        query = db.query(hunt_models.Hunt)
+        query = select(hunt_models.Hunt)
         if filter:
             query = query.where(hunt_models.Hunt.name.ilike(f"%{filter}%"))
         query = query.order_by(hunt_models.Hunt.created_at.desc()).limit(100)
-        hunts = query.all()
+        hunts = db.scalars(query).all()
         result = [
             hunt_schemas.Hunt.model_validate(h).model_dump(mode="json")
             for h in hunts

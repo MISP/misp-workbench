@@ -3,6 +3,7 @@
 from typing import Any, Iterable
 
 from app.models import reactor as reactor_models
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -14,11 +15,11 @@ def list_active_scripts_for(
     JSONB array filter could be done in SQL, but the active-script set is
     small (per-user, hand-curated), so we filter in Python for clarity.
     """
-    rows = (
-        db.query(reactor_models.ReactorScript)
-        .filter(reactor_models.ReactorScript.status == "active")
-        .all()
-    )
+    rows = db.scalars(
+        select(reactor_models.ReactorScript).where(
+            reactor_models.ReactorScript.status == "active"
+        )
+    ).all()
     return [s for s in rows if _has_trigger(s.triggers or [], resource_type, action)]
 
 

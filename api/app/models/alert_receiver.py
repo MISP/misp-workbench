@@ -1,17 +1,13 @@
-from sqlalchemy import (
-    JSON,
-    Boolean,
-    Column,
-    DateTime,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    UniqueConstraint,
-)
-from sqlalchemy.orm import relationship
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:
+    from app.models.organisation import Organisation
 
 
 class AlertReceiver(Base):
@@ -23,48 +19,45 @@ class AlertReceiver(Base):
     __tablename__ = "alert_receivers"
     __table_args__ = (UniqueConstraint("org_id", "name"),)
 
-    id = Column(Integer, primary_key=True, index=True)
-    org_id = Column(
-        Integer,
-        ForeignKey("organisations.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    org_id: Mapped[int] = mapped_column(
+        ForeignKey("organisations.id", ondelete="CASCADE"), index=True
     )
-    name = Column(String(255), nullable=False)
-    description = Column(Text, nullable=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
     # The sender it was set up for (splunk, elastic, ...), or generic.
-    preset = Column(String(32), nullable=False, default="generic")
+    preset: Mapped[str] = mapped_column(String(32), default="generic")
     # JMESPath expressions: records, values, type, source, timestamp,
     # attribute_uuid (see app.repositories.alert_receivers).
-    mapping = Column(JSON, nullable=False)
+    mapping: Mapped[dict] = mapped_column(JSON)
     # Only values some attribute holds are reported: an alert also carries
     # the internal hosts it was raised for.
-    only_known = Column(Boolean, nullable=False, default=True)
+    only_known: Mapped[bool] = mapped_column(default=True)
     # Requests a minute; past it the sender gets a 429.
-    rate_limit = Column(Integer, nullable=False, default=120)
-    enabled = Column(Boolean, nullable=False, default=True)
+    rate_limit: Mapped[int] = mapped_column(default=120)
+    enabled: Mapped[bool] = mapped_column(default=True)
     # Addresses or networks it accepts alerts from; empty: anywhere.
-    allowed_ips = Column(JSON, nullable=False, default=list)
+    allowed_ips: Mapped[list] = mapped_column(JSON, default=list)
 
     # The token is in the URL; only its SHA-256 is kept.
-    token_prefix = Column(String(16), nullable=False)
-    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    token_prefix: Mapped[str] = mapped_column(String(16))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
 
-    last_received_at = Column(DateTime(timezone=True), nullable=True)
-    last_ip = Column(String(64), nullable=True)
-    received_count = Column(Integer, nullable=False, default=0)
-    sightings_count = Column(Integer, nullable=False, default=0)
+    last_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_ip: Mapped[str | None] = mapped_column(String(64))
+    received_count: Mapped[int] = mapped_column(default=0)
+    sightings_count: Mapped[int] = mapped_column(default=0)
     # Why the last request was refused (mapping, size, JSON), if it was.
-    last_error = Column(Text, nullable=True)
-    last_error_at = Column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The last body received, cut short, to test the mapping against.
-    last_payload = Column(Text, nullable=True)
+    last_payload: Mapped[str | None] = mapped_column(Text)
 
-    created_by = Column(
-        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    created_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
     )
-    created_at = Column(DateTime(timezone=True), nullable=False)
-    updated_at = Column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Sightings are reported as this organisation's.
-    organisation = relationship("Organisation", lazy="joined")
+    organisation: Mapped["Organisation"] = relationship(lazy="joined")

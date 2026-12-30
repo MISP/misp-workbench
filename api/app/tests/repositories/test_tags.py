@@ -113,7 +113,7 @@ class TestImportedTagsAreUnowned:
 
     def test_capture_attribute_tags(self):
         db = MagicMock()
-        db.query.return_value.filter.return_value.all.return_value = []
+        db.scalars.return_value.all.return_value = []
 
         attributes_repository.capture_attribute_tags(
             db, [_incoming_tag('misp-galaxy:threat-actor="Sofacy"')], _importer()

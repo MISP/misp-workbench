@@ -13,7 +13,7 @@ from app.services import vulnerability_lookup
 from app.repositories import notifications as notifications_repository
 from app.services.redis import get_redis_client
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from fastapi_pagination.ext.sqlalchemy import paginate
 from datetime import datetime, timezone
@@ -36,14 +36,14 @@ def get_hunts(db: Session, user_id: int, params: hunt_schemas.HuntQueryParams = 
 
 
 def get_hunt_by_id(db: Session, hunt_id: int, user_id: int) -> hunt_models.Hunt:
-    return (
-        db.query(hunt_models.Hunt)
-        .filter(
+    return db.scalars(
+        select(hunt_models.Hunt)
+        .where(
             hunt_models.Hunt.id == hunt_id,
             hunt_models.Hunt.user_id == user_id,
         )
-        .first()
-    )
+        .limit(1)
+    ).first()
 
 
 def create_hunt(db: Session, hunt: hunt_schemas.HuntCreate, user_id: int):
@@ -85,13 +85,12 @@ def get_hunt_history(db: Session, hunt_id: int) -> list[dict]:
         return [json.loads(entry) for entry in raw]
 
     # Cache miss — load from DB, populate cache, return
-    rows = (
-        db.query(hunt_models.HuntRunHistory)
-        .filter(hunt_models.HuntRunHistory.hunt_id == hunt_id)
+    rows = db.scalars(
+        select(hunt_models.HuntRunHistory)
+        .where(hunt_models.HuntRunHistory.hunt_id == hunt_id)
         .order_by(hunt_models.HuntRunHistory.run_at.asc())
         .limit(90)
-        .all()
-    )
+    ).all()
     entries = [
         {"run_at": row.run_at.isoformat(), "match_count": row.match_count}
         for row in rows
@@ -103,9 +102,11 @@ def get_hunt_history(db: Session, hunt_id: int) -> list[dict]:
 
 
 def delete_hunt_history(db: Session, hunt_id: int):
-    db.query(hunt_models.HuntRunHistory).filter(
-        hunt_models.HuntRunHistory.hunt_id == hunt_id
-    ).delete()
+    db.execute(
+        delete(hunt_models.HuntRunHistory).where(
+            hunt_models.HuntRunHistory.hunt_id == hunt_id
+        )
+    )
     db.commit()
     redis = get_redis_client()
     redis.delete(f"hunt:history:{hunt_id}")
@@ -295,25 +296,21 @@ UUID_RE = re.compile(
 
 def _resolve_mitre_cluster_value(db: Session, token: str) -> str | None:
     """Return the human-readable MITRE ATT&CK cluster value for a T-code or UUID."""
-    query = db.query(galaxy_models.GalaxyCluster.value).filter(
+    query = select(galaxy_models.GalaxyCluster.value).where(
         galaxy_models.GalaxyCluster.type == "mitre-attack-pattern",
     )
     if UUID_RE.match(token):
-        row = query.filter(galaxy_models.GalaxyCluster.uuid == token).first()
+        query = query.where(galaxy_models.GalaxyCluster.uuid == token)
     else:
-        row = (
-            query.join(
-                galaxy_models.GalaxyElement,
-                galaxy_models.GalaxyElement.galaxy_cluster_id
-                == galaxy_models.GalaxyCluster.id,
-            )
-            .filter(
-                galaxy_models.GalaxyElement.key == "external_id",
-                galaxy_models.GalaxyElement.value == token.upper(),
-            )
-            .first()
+        query = query.join(
+            galaxy_models.GalaxyElement,
+            galaxy_models.GalaxyElement.galaxy_cluster_id
+            == galaxy_models.GalaxyCluster.id,
+        ).where(
+            galaxy_models.GalaxyElement.key == "external_id",
+            galaxy_models.GalaxyElement.value == token.upper(),
         )
-    return row.value if row else None
+    return db.scalar(query.limit(1))
 
 
 def _normalize_mitre_attack_query(
@@ -446,19 +443,19 @@ def _run_hunt(db: Session, db_hunt: hunt_models.Hunt):
 
 def get_active_correlation_hunts(db: Session) -> list[hunt_models.Hunt]:
     """Return all active hunts that target the correlations index."""
-    return (
-        db.query(hunt_models.Hunt)
-        .filter(
+    return db.scalars(
+        select(hunt_models.Hunt).where(
             hunt_models.Hunt.status == "active",
             hunt_models.Hunt.index_target == "correlations",
         )
-        .all()
-    )
+    ).all()
 
 
 def execute_hunt_system(db: Session, hunt_id: int):
     """Execute a hunt without user ownership check — for scheduled/system calls."""
-    db_hunt = db.query(hunt_models.Hunt).filter(hunt_models.Hunt.id == hunt_id).first()
+    db_hunt = db.scalars(
+        select(hunt_models.Hunt).where(hunt_models.Hunt.id == hunt_id).limit(1)
+    ).first()
     if not db_hunt:
         return None
     return _run_hunt(db, db_hunt)

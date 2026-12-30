@@ -9,6 +9,7 @@ from app.schemas import organisations as organisations_schemas
 from app.schemas import user as user_schemas
 from fastapi import HTTPException, status
 from pymisp import MISPOrganisation
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -17,37 +18,39 @@ logger = logging.getLogger(__name__)
 def get_organisations(
     db: Session, skip: int = 0, limit: int = 100
 ) -> list[organisation_models.Organisation]:
-    return db.query(organisation_models.Organisation).offset(skip).limit(limit).all()
+    return db.scalars(
+        select(organisation_models.Organisation).offset(skip).limit(limit)
+    ).all()
 
 
 def get_organisation_by_id(
     db: Session, organisation_id: int
 ) -> Union[organisation_models.Organisation, None]:
-    return (
-        db.query(organisation_models.Organisation)
-        .filter(organisation_models.Organisation.id == organisation_id)
-        .first()
-    )
+    return db.scalars(
+        select(organisation_models.Organisation)
+        .where(organisation_models.Organisation.id == organisation_id)
+        .limit(1)
+    ).first()
 
 
 def get_organisation_by_uuid(
     db: Session, organisation_uuid: uuid.UUID
 ) -> Union[organisation_models.Organisation, None]:
-    return (
-        db.query(organisation_models.Organisation)
-        .filter(organisation_models.Organisation.uuid == organisation_uuid)
-        .first()
-    )
+    return db.scalars(
+        select(organisation_models.Organisation)
+        .where(organisation_models.Organisation.uuid == organisation_uuid)
+        .limit(1)
+    ).first()
 
 
 def get_organisation_by_name(
     db: Session, organisation_name: str
 ) -> Union[organisation_models.Organisation, None]:
-    return (
-        db.query(organisation_models.Organisation)
-        .filter(organisation_models.Organisation.name == organisation_name)
-        .first()
-    )
+    return db.scalars(
+        select(organisation_models.Organisation)
+        .where(organisation_models.Organisation.name == organisation_name)
+        .limit(1)
+    ).first()
 
 
 def create_organisation(

@@ -492,24 +492,12 @@ class TestDestinations:
             def __init__(self, kind, value, comment=None):
                 self.kind, self.value, self.comment = kind, value, comment
 
-        class Query:
-            def __init__(self, rows):
-                self.rows = rows
-
-            def filter(self, *args):
-                return self
-
-            def order_by(self, *args):
-                return self.rows
-
         class Db:
-            def query(self, model):
-                return Query(
-                    [
-                        Entry("suffix", "corp.example", "ours"),
-                        Entry("value", "evil.example"),
-                    ]
-                )
+            def scalars(self, statement):
+                return [
+                    Entry("suffix", "corp.example", "ours"),
+                    Entry("value", "evil.example"),
+                ]
 
         class List:
             name = "Corporate"

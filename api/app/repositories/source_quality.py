@@ -23,6 +23,8 @@ import logging
 import time
 from typing import Optional
 
+from sqlalchemy import select
+
 from app.repositories import indicators as indicators_repository
 from app.services import scoring
 from app.services.opensearch import get_opensearch_client
@@ -95,10 +97,13 @@ def _names() -> dict:
             ("feed", feed_models.Feed),
             ("server", server_models.Server),
         ):
-            for row_id, name in db.query(model.id, model.name):
+            for row_id, name in db.execute(select(model.id, model.name)):
                 names[f"{kind}:{row_id}"] = name
-        for row_id, name in db.query(
-            organisation_models.Organisation.id, organisation_models.Organisation.name
+        for row_id, name in db.execute(
+            select(
+                organisation_models.Organisation.id,
+                organisation_models.Organisation.name,
+            )
         ):
             names[f"organisation:{row_id}"] = name
     return names

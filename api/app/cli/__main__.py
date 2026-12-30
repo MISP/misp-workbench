@@ -52,6 +52,7 @@ from app.services.runtime_settings_provider import get_runtime_settings
 from app.services.tech_lab.lab import nbformat_io
 from app.services.tech_lab.servos import chain as servo_chain
 from app.worker import tasks
+from sqlalchemy import delete, select
 
 app = typer.Typer()
 
@@ -175,14 +176,14 @@ def seed_lab_library(
             "description"
         ) or fallback_name
 
-        existing = (
-            db.query(lab_models.LabNotebook)
-            .filter(
+        existing = db.scalars(
+            select(lab_models.LabNotebook)
+            .where(
                 lab_models.LabNotebook.visibility == "library",
                 lab_models.LabNotebook.name == name,
             )
-            .first()
-        )
+            .limit(1)
+        ).first()
         now = datetime.now(timezone.utc)
         if existing is None:
             row = lab_models.LabNotebook(
@@ -324,16 +325,20 @@ def seed_docs_fixtures(
     client = get_opensearch_client()
 
     if reset:
-        db.query(hunt_models.Hunt).filter(hunt_models.Hunt.user_id == user.id).delete()
+        db.execute(delete(hunt_models.Hunt).where(hunt_models.Hunt.user_id == user.id))
         db.commit()
         typer.echo("Reset existing docs hunts.")
 
     # Audit logs are always re-timed and overwritten so screenshots show
     # recent entries. We mark each fixture row with metadata._docs_fixture so
     # we can wipe only docs-seeded entries — never any real audit history.
-    db.query(audit_log_models.AuditLog).filter(
-        audit_log_models.AuditLog.metadata_["_docs_fixture"].astext == "true",
-    ).delete(synchronize_session=False)
+    db.execute(
+        delete(audit_log_models.AuditLog)
+        .where(
+            audit_log_models.AuditLog.metadata_["_docs_fixture"].astext == "true",
+        )
+        .execution_options(synchronize_session=False)
+    )
     db.commit()
 
     # Recompute timestamps every run so events/attributes always sit within
@@ -407,9 +412,9 @@ def seed_docs_fixtures(
     hunts_created = hunts_skipped = 0
     existing_hunts = {
         h.name
-        for h in db.query(hunt_models.Hunt)
-        .filter(hunt_models.Hunt.user_id == user.id)
-        .all()
+        for h in db.scalars(
+            select(hunt_models.Hunt).where(hunt_models.Hunt.user_id == user.id)
+        ).all()
     }
     for hunt in hunts_data:
         if hunt["name"] in existing_hunts:
@@ -535,9 +540,9 @@ def _seed_demo_exports(db, user, exports_data) -> tuple[int, int]:
     created = skipped = 0
     existing = {
         e.name
-        for e in db.query(export_models.Export)
-        .filter(export_models.Export.user_id == user.id)
-        .all()
+        for e in db.scalars(
+            select(export_models.Export).where(export_models.Export.user_id == user.id)
+        ).all()
     }
     for entry in exports_data:
         if entry["name"] in existing:
@@ -560,11 +565,9 @@ def _reset_demo_integrations(db, user, sinks_data, exports_data) -> None:
         if db_sink.name in names:
             sinks_repository.delete_sink(db, db_sink)
     export_names = {e["name"] for e in exports_data}
-    for db_export in (
-        db.query(export_models.Export)
-        .filter(export_models.Export.user_id == user.id)
-        .all()
-    ):
+    for db_export in db.scalars(
+        select(export_models.Export).where(export_models.Export.user_id == user.id)
+    ).all():
         if db_export.name in export_names:
             exports_repository.delete_export(db, db_export.id, user.id)
 
@@ -607,9 +610,11 @@ def _seed_demo_reactor_scripts(db, user, scripts_data) -> tuple[int, int]:
     created = skipped = 0
     existing = {
         s.name
-        for s in db.query(reactor_models.ReactorScript)
-        .filter(reactor_models.ReactorScript.user_id == user.id)
-        .all()
+        for s in db.scalars(
+            select(reactor_models.ReactorScript).where(
+                reactor_models.ReactorScript.user_id == user.id
+            )
+        ).all()
     }
     for script in scripts_data:
         if script["name"] in existing:
@@ -637,7 +642,7 @@ def _seed_demo_servers(db, org, servers_data) -> tuple[int, int]:
     scheduled pull is a redbeat entry a user creates, not a static schedule.
     """
     created = skipped = 0
-    existing = {row.name for row in db.query(server_models.Server).all()}
+    existing = {row.name for row in db.scalars(select(server_models.Server)).all()}
 
     for server in servers_data:
         if server["name"] in existing:
@@ -660,7 +665,7 @@ def _seed_demo_feeds(db, feeds_data) -> tuple[int, int]:
     is the opposite of what fixture data is for.
     """
     created = skipped = 0
-    existing = {f.name for f in db.query(feed_models.Feed).all()}
+    existing = {f.name for f in db.scalars(select(feed_models.Feed)).all()}
     for feed in feeds_data:
         if feed["name"] in existing:
             skipped += 1
@@ -805,14 +810,14 @@ def _seed_demo_hunt_history(db, user, history_data) -> tuple[int, int]:
     now = datetime.now(timezone.utc)
 
     for entry in history_data:
-        hunt = (
-            db.query(hunt_models.Hunt)
-            .filter(
+        hunt = db.scalars(
+            select(hunt_models.Hunt)
+            .where(
                 hunt_models.Hunt.user_id == user.id,
                 hunt_models.Hunt.name == entry["hunt"],
             )
-            .first()
-        )
+            .limit(1)
+        ).first()
         if hunt is None:
             typer.echo(f"  ! hunt {entry['hunt']!r} not found, history skipped")
             hunts_skipped += 1
@@ -822,9 +827,11 @@ def _seed_demo_hunt_history(db, user, history_data) -> tuple[int, int]:
         # top of each other every time the demo is refreshed. The endpoint
         # serves history from Redis when it is warm, so the cache has to go
         # with it or the heatmap keeps showing the previous seed.
-        db.query(hunt_models.HuntRunHistory).filter(
-            hunt_models.HuntRunHistory.hunt_id == hunt.id
-        ).delete(synchronize_session=False)
+        db.execute(
+            delete(hunt_models.HuntRunHistory)
+            .where(hunt_models.HuntRunHistory.hunt_id == hunt.id)
+            .execution_options(synchronize_session=False)
+        )
         try:
             redis = get_redis_client()
             redis.delete(f"hunt:history:{hunt.id}")
@@ -906,14 +913,14 @@ def _run_demo_hunts(db, user, history_data) -> tuple[int, int]:
     """
     ran = failed = 0
     for entry in history_data:
-        hunt = (
-            db.query(hunt_models.Hunt)
-            .filter(
+        hunt = db.scalars(
+            select(hunt_models.Hunt)
+            .where(
                 hunt_models.Hunt.user_id == user.id,
                 hunt_models.Hunt.name == entry["hunt"],
             )
-            .first()
-        )
+            .limit(1)
+        ).first()
         if hunt is None:
             continue
         try:
@@ -941,24 +948,23 @@ def _warm_demo_hunt_history_cache(db, user, history_data) -> None:
         return
 
     for entry in history_data:
-        hunt = (
-            db.query(hunt_models.Hunt)
-            .filter(
+        hunt = db.scalars(
+            select(hunt_models.Hunt)
+            .where(
                 hunt_models.Hunt.user_id == user.id,
                 hunt_models.Hunt.name == entry["hunt"],
             )
-            .first()
-        )
+            .limit(1)
+        ).first()
         if hunt is None:
             continue
 
-        rows = (
-            db.query(hunt_models.HuntRunHistory)
-            .filter(hunt_models.HuntRunHistory.hunt_id == hunt.id)
+        rows = db.scalars(
+            select(hunt_models.HuntRunHistory)
+            .where(hunt_models.HuntRunHistory.hunt_id == hunt.id)
             .order_by(hunt_models.HuntRunHistory.run_at.desc())
             .limit(HUNT_HISTORY_LIMIT)
-            .all()
-        )
+        ).all()
         key = f"hunt:history:{hunt.id}"
         redis.delete(key)
         if not rows:
@@ -991,10 +997,16 @@ def _seed_demo_notifications(db, user, notifications_data) -> tuple[int, int]:
     # duplicates. Matched on the marker, never on type or user alone.
     # payload is a plain JSON column, not JSONB, so `.astext` is unavailable
     # here -- unlike the audit log, which is JSONB.
-    db.query(notification_models.Notification).filter(
-        notification_models.Notification.user_id == user.id,
-        notification_models.Notification.payload[DEMO_MARKER].as_boolean().is_(True),
-    ).delete(synchronize_session=False)
+    db.execute(
+        delete(notification_models.Notification)
+        .where(
+            notification_models.Notification.user_id == user.id,
+            notification_models.Notification.payload[DEMO_MARKER]
+            .as_boolean()
+            .is_(True),
+        )
+        .execution_options(synchronize_session=False)
+    )
     db.commit()
 
     hunt_ids: dict[str, int] = {}
@@ -1006,14 +1018,14 @@ def _seed_demo_notifications(db, user, notifications_data) -> tuple[int, int]:
         hunt_name = entry.get("hunt")
         if hunt_name is not None:
             if hunt_name not in hunt_ids:
-                hunt = (
-                    db.query(hunt_models.Hunt)
-                    .filter(
+                hunt = db.scalars(
+                    select(hunt_models.Hunt)
+                    .where(
                         hunt_models.Hunt.user_id == user.id,
                         hunt_models.Hunt.name == hunt_name,
                     )
-                    .first()
-                )
+                    .limit(1)
+                ).first()
                 if hunt is None:
                     typer.echo(
                         f"  ! hunt {hunt_name!r} not found, notification skipped"
@@ -1335,18 +1347,24 @@ def _reset_demo(
         )
 
     script_names = {s["name"] for s in scripts_data}
-    db.query(reactor_models.ReactorScript).filter(
-        reactor_models.ReactorScript.name.in_(script_names)
-    ).delete(synchronize_session=False)
+    db.execute(
+        delete(reactor_models.ReactorScript)
+        .where(reactor_models.ReactorScript.name.in_(script_names))
+        .execution_options(synchronize_session=False)
+    )
 
     server_names = {s["name"] for s in servers_data}
-    db.query(server_models.Server).filter(
-        server_models.Server.name.in_(server_names)
-    ).delete(synchronize_session=False)
+    db.execute(
+        delete(server_models.Server)
+        .where(server_models.Server.name.in_(server_names))
+        .execution_options(synchronize_session=False)
+    )
 
     feed_names = {f["name"] for f in feeds_data}
-    db.query(feed_models.Feed).filter(feed_models.Feed.name.in_(feed_names)).delete(
-        synchronize_session=False
+    db.execute(
+        delete(feed_models.Feed)
+        .where(feed_models.Feed.name.in_(feed_names))
+        .execution_options(synchronize_session=False)
     )
 
     db.commit()

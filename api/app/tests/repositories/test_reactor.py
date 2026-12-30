@@ -22,8 +22,7 @@ def _local_storage(monkeypatch):
 
 def _fake_db_with(scripts: list[reactor_models.ReactorScript]):
     db = MagicMock()
-    chain = db.query.return_value.filter.return_value
-    chain.all.return_value = scripts
+    db.scalars.return_value.all.return_value = scripts
     return db
 
 
@@ -253,5 +252,5 @@ class TestActiveTriggerGate:
             "app.repositories.reactor.get_redis_client", return_value=client
         ):
             reactor_repository.warm_active_triggers_cache(db)
-        db.query.assert_not_called()
+        db.scalars.assert_not_called()
         client.pipeline.assert_not_called()

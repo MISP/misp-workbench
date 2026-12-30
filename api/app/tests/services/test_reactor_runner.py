@@ -179,20 +179,21 @@ def _make_run(**overrides):
 
 
 def _fake_db(*, run, script):
-    """Build a MagicMock ``db`` whose ``query(model)`` returns the right row."""
+    """Build a MagicMock ``db`` whose ``scalars(select(model))`` returns the right row."""
     db = MagicMock()
 
-    def query(model):
-        q = MagicMock()
+    def scalars(statement):
+        model = statement.column_descriptions[0]["entity"]
+        result = MagicMock()
         if model is reactor_models.ReactorRun:
-            q.filter.return_value.first.return_value = run
+            result.first.return_value = run
         elif model is reactor_models.ReactorScript:
-            q.filter.return_value.first.return_value = script
+            result.first.return_value = script
         else:
-            q.filter.return_value.first.return_value = None
-        return q
+            result.first.return_value = None
+        return result
 
-    db.query.side_effect = query
+    db.scalars.side_effect = scalars
     return db
 
 

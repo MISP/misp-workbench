@@ -5,8 +5,8 @@ from datetime import datetime
 
 from fastapi import HTTPException, Query, status
 from fastapi_pagination.ext.sqlalchemy import paginate
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session, noload
-from sqlalchemy.sql import delete, func, insert, select, update
 
 from app.models import galaxy as galaxies_models
 from app.models import tag as tags_models
@@ -53,7 +53,7 @@ def get_mitre_attack_patterns(
 ) -> list[dict]:
     """Return mitre-attack-pattern clusters with their external_id for selectors."""
     query = (
-        db.query(
+        select(
             galaxies_models.GalaxyCluster.uuid,
             galaxies_models.GalaxyCluster.value,
             galaxies_models.GalaxyCluster.description,
@@ -64,14 +64,14 @@ def get_mitre_attack_patterns(
             galaxies_models.GalaxyElement.galaxy_cluster_id
             == galaxies_models.GalaxyCluster.id,
         )
-        .filter(
+        .where(
             galaxies_models.GalaxyCluster.type == "mitre-attack-pattern",
             galaxies_models.GalaxyElement.key == "external_id",
         )
     )
     if filter:
         pattern = f"%{filter}%"
-        query = query.filter(
+        query = query.where(
             (galaxies_models.GalaxyCluster.value.ilike(pattern))
             | (galaxies_models.GalaxyElement.value.ilike(pattern))
         )
@@ -83,24 +83,24 @@ def get_mitre_attack_patterns(
             "description": row.description,
             "external_id": row.external_id,
         }
-        for row in query.all()
+        for row in db.execute(query).all()
     ]
 
 
 def get_galaxy_by_id(db: Session, galaxy_id: int) -> galaxies_models.Galaxy:
-    return (
-        db.query(galaxies_models.Galaxy)
-        .filter(galaxies_models.Galaxy.id == galaxy_id)
-        .first()
-    )
+    return db.scalars(
+        select(galaxies_models.Galaxy)
+        .where(galaxies_models.Galaxy.id == galaxy_id)
+        .limit(1)
+    ).first()
 
 
 def get_galaxy_by_uuid(db: Session, galaxy_uuid: str) -> galaxies_models.Galaxy:
-    return (
-        db.query(galaxies_models.Galaxy)
-        .filter(galaxies_models.Galaxy.uuid == galaxy_uuid)
-        .first()
-    )
+    return db.scalars(
+        select(galaxies_models.Galaxy)
+        .where(galaxies_models.Galaxy.uuid == galaxy_uuid)
+        .limit(1)
+    ).first()
 
 
 def _galaxy_fields(galaxy_data: dict) -> dict:
