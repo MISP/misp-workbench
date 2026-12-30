@@ -668,6 +668,60 @@ class TestProfileGate(ApiTester):
         assert "Owner's" not in body
         assert json.loads(body)["hidden_consumers"] == {"export": 1, "edl": 1}
 
+    def test_whats_in_use_is_told_as_in_a_preview(
+        self, client: TestClient, db: Session, people
+    ):
+        """Refusing to delete a profile counts others' outputs, unnamed."""
+        now = datetime.now(timezone.utc)
+        db.add_all(
+            [
+                export_models.Export(
+                    user_id=people.owner.id,
+                    name=name,
+                    query="",
+                    profile_id=self.profile_id,
+                    created_at=now,
+                )
+                for name in ("Owner's export", "Owner's other export")
+            ]
+            + [
+                sink_models.Sink(
+                    name="Firewall",
+                    type="webhook",
+                    filters={"profile_id": self.profile_id},
+                    created_at=now,
+                )
+            ]
+        )
+        # Full admins: what is told goes by the key's scopes.
+        people.owner.role_id = people.outsider.role_id = 1
+        db.commit()
+
+        def refusal(user, *scopes):
+            _, token = api_keys.create_key(
+                db, user.id, "gate", ["detection_profiles:delete", *scopes]
+            )
+            response = client.delete(
+                f"/detection-profiles/{self.profile_id}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert response.status_code == status.HTTP_409_CONFLICT, response.text
+            return response.json()["detail"]
+
+        named = refusal(people.owner, "exports:read", "sinks:read")
+        assert "Owner's export" in named and "sink 'Firewall'" in named
+        assert "can't open" not in named
+        hidden = refusal(people.outsider, "sinks:read")
+        assert hidden == (
+            "Still used by sink 'Firewall', 2 exports you can't open; "
+            "point them elsewhere first"
+        )
+        users = detection_profiles.users_of(db, self.profile_id)
+        outsider = self._viewer(people.outsider, "exports:read", "sinks:read")
+        assert detection_profiles.describe_users(users, *outsider) == (
+            "sink 'Firewall', 2 exports you can't open"
+        )
+
     def test_an_api_key_shows_no_more_than_its_scopes(
         self, client: TestClient, db: Session, people
     ):

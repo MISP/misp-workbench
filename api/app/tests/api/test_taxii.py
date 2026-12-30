@@ -288,7 +288,9 @@ class TestTaxii(ApiTester):
         }
 
         # A profile in use can't be deleted.
-        assert "TAXII collection 'Block'" in detection_profiles.users_of(db, profile.id)
+        assert [
+            (u["kind"], u["name"]) for u in detection_profiles.users_of(db, profile.id)
+        ] == [("taxii", "Block")]
 
     @pytest.mark.parametrize("scopes", [MANAGE])
     def test_taxii_errors_and_access(

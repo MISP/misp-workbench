@@ -1,7 +1,7 @@
 """Detection profiles shared by all outputs (see ``app.repositories.detection_profiles``)."""
 
 from functools import partial
-from typing import Optional
+from typing import Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Security, status
 from fastapi.concurrency import run_in_threadpool
@@ -67,16 +67,32 @@ def _weakens_review(before, patch: dict) -> Optional[str]:
     return None
 
 
-def _your_lists(db: Session, user) -> dict:
-    """The viewer's organisation's lists (id -> name), to flag additions on."""
+May = Callable[[str], bool]
+
+
+def _your_lists(db: Session, user, may: May) -> Optional[dict]:
+    """The viewer's organisation's lists (id -> name), to flag additions on.
+    None when the request may not read them: the preview then says so."""
     from app.repositories import local_warninglists
 
+    if not may("warninglists:read"):
+        return None
     return {w.id: w.name for w in local_warninglists.visible(db, user)}
 
 
-def _invisible(db: Session, user, list_ids) -> set:
+def _invisible(db: Session, user, may: May, list_ids) -> set:
+    """Those of these lists the caller can't see. 403 when the request may
+    not read lists at all: choosing the rules around one tells its members."""
     from app.repositories import local_warninglists
 
+    if not list_ids:
+        return set()
+    if not may("warninglists:read"):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Rules attaching an organisation warninglist need the "
+            "warninglists:read scope",
+        )
     return set(list_ids) - local_warninglists.visible_ids(db, user)
 
 
@@ -84,13 +100,13 @@ def _attached(profile) -> list:
     return (profile.rules or {}).get("exclude_lists") or []
 
 
-def _only_your_lists(db: Session, user, rules) -> None:
+def _only_your_lists(db: Session, user, may: May, rules) -> None:
     """Rules previewed or dry-run may only attach lists the caller can see:
     comparing what rules of their choosing leave out would tell another
     organisation's list's members."""
     if rules is None:
         return
-    unknown = _invisible(db, user, profiles_repository._rules(rules).exclude_lists)
+    unknown = _invisible(db, user, may, profiles_repository._rules(rules).exclude_lists)
     if unknown:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -98,16 +114,14 @@ def _only_your_lists(db: Session, user, rules) -> None:
         )
 
 
-def _check_lists(db: Session, user, patch: dict, before=None) -> None:
+def _check_lists(db: Session, user, may: May, patch: dict, before=None) -> None:
     """A profile attaches organisations' lists its editor can see (ones
     attached already, by someone else, can stay)."""
-    from app.repositories import local_warninglists
-
     attached = set(
         ((before.rules or {}) if before is not None else {}).get("exclude_lists") or []
     )
     wanted = set((patch.get("rules") or {}).get("exclude_lists") or []) - attached
-    unknown = wanted - local_warninglists.visible_ids(db, user)
+    unknown = _invisible(db, user, may, wanted)
     if unknown:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -157,29 +171,31 @@ def list_profiles(
     "/detection-profiles/preview", response_model=profile_schemas.ProfilePreview
 )
 async def preview_rules(
-    request: profile_schemas.ProfilePreviewRequest,
+    preview: profile_schemas.ProfilePreviewRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["detection_profiles:read"]
     ),
 ):
     """How many indicators these rules select, before saving them."""
-    _only_your_lists(db, user, request.rules)
-    return await run_in_threadpool(profiles_repository.preview, request.rules)
+    _only_your_lists(db, user, partial(privileges.may, request, user), preview.rules)
+    return await run_in_threadpool(profiles_repository.preview, preview.rules)
 
 
 @router.post("/detection-profiles/query", response_model=profile_schemas.ProfileQuery)
 async def rules_as_query(
-    request: profile_schemas.ProfilePreviewRequest,
+    preview: profile_schemas.ProfilePreviewRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["detection_profiles:read"]
     ),
 ):
     """These rules as a Lucene query on the indicators index, for Explore."""
-    _only_your_lists(db, user, request.rules)
+    _only_your_lists(db, user, partial(privileges.may, request, user), preview.rules)
     return await run_in_threadpool(
-        profiles_repository.to_lucene, request.rules, profiles_repository.context()
+        profiles_repository.to_lucene, preview.rules, profiles_repository.context()
     )
 
 
@@ -263,7 +279,12 @@ def create_profile(
     can_review: bool = Depends(_can_review),
 ):
     _check_review(None, profile.model_dump(exclude_unset=True), can_review)
-    _check_lists(db, user, profile.model_dump(exclude_unset=True))
+    _check_lists(
+        db,
+        user,
+        partial(privileges.may, request, user),
+        profile.model_dump(exclude_unset=True),
+    )
     try:
         created = profiles_repository.create_profile(db, profile)
     except IntegrityError:
@@ -292,19 +313,20 @@ def update_profile(
     db_profile = _get_or_404(db, profile_id)
     _check_review(db_profile, profile.model_dump(exclude_unset=True), can_review)
     patch = profile.model_dump(exclude_unset=True)
+    may = partial(privileges.may, request, user)
     # Changing the rules around another organisation's list, and reading what
     # the profile then leaves out, would probe it.
     rules_change = "rules" in patch and (
         profiles_repository._rules(patch["rules"]).model_dump()
         != profiles_repository._rules(db_profile.rules).model_dump()
     )
-    if rules_change and _invisible(db, user, _attached(db_profile)):
+    if rules_change and _invisible(db, user, may, _attached(db_profile)):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "The profile attaches another organisation's warninglist: only "
             "admins change its rules",
         )
-    _check_lists(db, user, patch, db_profile)
+    _check_lists(db, user, may, patch, db_profile)
     try:
         updated = profiles_repository.update_profile(db, db_profile, profile)
     except IntegrityError:
@@ -331,9 +353,12 @@ def delete_profile(
     try:
         profiles_repository.delete_profile(db, db_profile)
     except profiles_repository.ProfileInUse as error:
+        used_by = profiles_repository.describe_users(
+            error.users, user, partial(privileges.may, request, user)
+        )
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Still used by {error}; point them elsewhere first",
+            f"Still used by {used_by}; point them elsewhere first",
         )
     _audit(db, request, user, "detection_profile.deleted", db_profile)
 
@@ -353,12 +378,9 @@ def preview_changes(
     """What the profile's next run changes against its last release, whether
     the gate would hold it, and the recent runs."""
     _get_or_404(db, profile_id)
+    may = partial(privileges.may, request, user)
     return profile_gate.preview(
-        db,
-        profile_id,
-        user,
-        partial(privileges.may, request, user),
-        your_lists=_your_lists(db, user),
+        db, profile_id, user, may, your_lists=_your_lists(db, user, may)
     )
 
 
@@ -377,22 +399,23 @@ def dry_run_changes(
 ):
     """The same, for rules not saved yet: what saving them would change."""
     profile = _get_or_404(db, profile_id)
+    may = partial(privileges.may, request, user)
     # The profile's own lists apply to a dry run too: with another
     # organisation's among them, rules of the caller's choosing would probe it.
-    if _invisible(db, user, _attached(profile)):
+    if _invisible(db, user, may, _attached(profile)):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "The profile attaches another organisation's warninglist: only "
             "admins dry-run it",
         )
-    _only_your_lists(db, user, dry_run.rules)
+    _only_your_lists(db, user, may, dry_run.rules)
     return profile_gate.preview(
         db,
         profile_id,
         user,
-        partial(privileges.may, request, user),
+        may,
         rules=dry_run.rules,
-        your_lists=_your_lists(db, user),
+        your_lists=_your_lists(db, user, may),
     )
 
 

@@ -331,6 +331,9 @@ class ChangePreview(BaseModel):
     held_added: int = 0
     held_removed: int = 0
     changes: ChangeSummary
+    # Whether additions were compared with the caller's organisation's
+    # warninglists: not without the warninglists:read scope.
+    lists_checked: bool = True
     releases: list[ProfileRelease] = []
     # The outputs the caller could open; the others are only counted, by kind.
     consumers: list[ProfileConsumer] = []

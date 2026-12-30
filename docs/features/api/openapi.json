@@ -21067,6 +21067,11 @@
           "changes": {
             "$ref": "#/components/schemas/ChangeSummary"
           },
+          "lists_checked": {
+            "type": "boolean",
+            "title": "Lists Checked",
+            "default": true
+          },
           "releases": {
             "items": {
               "$ref": "#/components/schemas/ProfileRelease"
