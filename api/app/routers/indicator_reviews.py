@@ -1,11 +1,13 @@
 """The review queue (see ``app.repositories.indicator_reviews``)."""
 
+from functools import partial
 from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Security, status
 from sqlalchemy.orm import Session
 
+from app.auth import privileges
 from app.auth.security import get_current_active_user
 from app.db.session import get_db
 from app.repositories import indicator_reviews as reviews_repository
@@ -70,6 +72,7 @@ def review_summary(
     "/indicators/review/decisions", response_model=review_schemas.ReviewDecisionPage
 )
 def review_decisions(
+    request: Request,
     status_: review_schemas.DecidedStatus = Query(..., alias="status"),
     q: Optional[str] = Query(None, description="Part of the value"),
     page: int = Query(1, ge=1),
@@ -81,7 +84,9 @@ def review_decisions(
 ):
     """Decided indicators, newest decision first."""
     page_ = reviews_repository.decisions(db, status_, query=q, page=page, size=size)
-    reviews_repository.redact(page_["items"], user)
+    reviews_repository.redact(
+        page_["items"], user, partial(privileges.may, request, user)
+    )
     return page_
 
 
@@ -122,18 +127,20 @@ def decide(
 )
 def indicator_review(
     indicator_uuid: UUID,
+    request: Request,
     db: Session = Depends(get_db),
     user: user_schemas.User = Security(
         get_current_active_user, scopes=["attributes:read"]
     ),
 ):
     """The decision on an indicator and every decision taken before."""
+    may = partial(privileges.may, request, user)
     decision = reviews_repository.get_decision(db, str(indicator_uuid))
     return {
         "decision": (
-            reviews_repository.redact([decision], user)[0] if decision else None
+            reviews_repository.redact([decision], user, may)[0] if decision else None
         ),
         "history": reviews_repository.redact(
-            reviews_repository.history(db, str(indicator_uuid)), user
+            reviews_repository.history(db, str(indicator_uuid)), user, may
         ),
     }

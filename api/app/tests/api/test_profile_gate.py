@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.auth import auth
+from app.auth import auth, privileges
 from app.models import detection_profile as profile_models
 from app.models import edl as edl_models
 from app.models import export as export_models
@@ -18,7 +18,13 @@ from app.models import organisation as organisation_models
 from app.models import profile_release as release_models
 from app.models import sink as sink_models
 from app.models import user as user_models
-from app.repositories import detection_profiles, exports, indicators, profile_gate
+from app.repositories import (
+    api_keys,
+    detection_profiles,
+    exports,
+    indicators,
+    profile_gate,
+)
 from app.schemas import detection_profile as profile_schemas
 from app.schemas import export as export_schemas
 from app.services.opensearch import get_opensearch_client
@@ -282,7 +288,9 @@ class TestProfileGate(ApiTester):
         db.expire_all()
         assert [r.status for r in self._releases(db)] == ["baseline", "held"]
 
-        seen = profile_gate.preview(db, self.profile_id, reviewer)["fingerprint"]
+        seen = profile_gate.preview(db, self.profile_id, reviewer, lambda scope: False)[
+            "fingerprint"
+        ]
         approved = profile_gate.approve(db, self.profile_id, reviewer.id, seen)
         assert approved["added"] == 3
         db.expire_all()
@@ -532,9 +540,12 @@ class TestProfileGate(ApiTester):
 
     @staticmethod
     def _viewer(user, *scopes):
-        return SimpleNamespace(
+        """Someone with these scopes, and what their request may do."""
+        viewer = SimpleNamespace(
             id=user.id, org_id=user.org_id, role=SimpleNamespace(scopes=list(scopes))
         )
+        request = SimpleNamespace(state=SimpleNamespace(credential_scopes=list(scopes)))
+        return viewer, lambda scope: privileges.may(request, viewer, scope)
 
     @pytest.fixture
     def people(self, db: Session, organisation_1):
@@ -589,7 +600,7 @@ class TestProfileGate(ApiTester):
 
         def approver(user, *scopes):
             viewer = self._viewer(user, "detection_profiles:read", *scopes)
-            (release,) = profile_gate.releases(db, self.profile_id, viewer)
+            (release,) = profile_gate.releases(db, self.profile_id, *viewer)
             assert release["user_organisation"] == organisation_1.name
             return release["user_email"]
 
@@ -630,7 +641,7 @@ class TestProfileGate(ApiTester):
 
         def seen(user, *scopes):
             shown, hidden = profile_gate.visible_consumers(
-                db, self.profile_id, self._viewer(user, *scopes)
+                db, self.profile_id, *self._viewer(user, *scopes)
             )
             return {c["kind"] for c in shown}, hidden
 
@@ -652,10 +663,68 @@ class TestProfileGate(ApiTester):
         # The preview, as the API answers it, names none of the hidden ones.
         viewer = self._viewer(people.outsider, "detection_profiles:read", *READ)
         body = profile_schemas.ChangePreview.model_validate(
-            profile_gate.preview(db, self.profile_id, viewer)
+            profile_gate.preview(db, self.profile_id, *viewer)
         ).model_dump_json()
         assert "Owner's" not in body
         assert json.loads(body)["hidden_consumers"] == {"export": 1, "edl": 1}
+
+    def test_an_api_key_shows_no_more_than_its_scopes(
+        self, client: TestClient, db: Session, people
+    ):
+        """Even a full admin's, whose role alone would show everything."""
+        people.outsider.role_id = 1
+        now = datetime.now(timezone.utc)
+        db.add_all(
+            [
+                export_models.Export(
+                    user_id=people.owner.id,
+                    name="Owner's export",
+                    query="",
+                    profile_id=self.profile_id,
+                    created_at=now,
+                ),
+                release_models.ProfileRelease(
+                    profile_id=self.profile_id,
+                    status="approved",
+                    members=1,
+                    added=1,
+                    removed=0,
+                    user_id=people.owner.id,
+                    created_at=now,
+                ),
+            ]
+        )
+        db.commit()
+
+        def preview(*scopes):
+            _, token = api_keys.create_key(
+                db, people.outsider.id, "gate", ["detection_profiles:read", *scopes]
+            )
+            url = f"/detection-profiles/{self.profile_id}/changes"
+            headers = {"Authorization": f"Bearer {token}"}
+            seen = []
+            for answer in (
+                client.get(url, headers=headers),
+                client.post(url, json={"rules": {}}, headers=headers),
+            ):
+                assert answer.status_code == status.HTTP_200_OK, answer.text
+                body = answer.json()
+                seen.append(
+                    (
+                        body["releases"][0]["user_email"],
+                        [c["name"] for c in body["consumers"]],
+                        body["hidden_consumers"],
+                    )
+                )
+            assert seen[0] == seen[1]
+            return seen[0]
+
+        assert preview() == (None, [], {"export": 1})
+        assert preview("exports:read", "audit_logs:admin") == (
+            "owner@gate.test",
+            ["Owner's export"],
+            {},
+        )
 
     @pytest.mark.parametrize("scopes", [["detection_profiles:read"]])
     def test_approving_needs_the_scope(

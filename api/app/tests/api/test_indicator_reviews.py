@@ -168,12 +168,15 @@ class TestReviewRules:
                 {"user_email": "b@two.test", "user_org_id": 2},
             ]
 
-        def viewer(org_id, scopes):
-            return SimpleNamespace(org_id=org_id, role=SimpleNamespace(scopes=scopes))
+        def redact(org_id, *scopes):
+            viewer = SimpleNamespace(org_id=org_id)
+            return indicator_reviews.redact(
+                entries(), viewer, lambda scope: scope in scopes
+            )
 
-        shown = indicator_reviews.redact(entries(), viewer(1, ["attributes:read"]))
+        shown = redact(1, "attributes:read")
         assert [e["user_email"] for e in shown] == ["a@one.test", None]
-        shown = indicator_reviews.redact(entries(), viewer(3, ["audit_logs:admin"]))
+        shown = redact(3, "audit_logs:admin")
         assert [e["user_email"] for e in shown] == ["a@one.test", "b@two.test"]
 
     def test_requests_are_consistent(self):

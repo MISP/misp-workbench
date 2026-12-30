@@ -14,7 +14,7 @@ an indicator moves in and out of it as its score or sources change.
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 from fastapi import Request
 from sqlalchemy import func, select
@@ -314,14 +314,12 @@ def _org_name(user) -> Optional[str]:
     return user.organisation.name if user and user.organisation else None
 
 
-def redact(entries: list[dict], viewer) -> list[dict]:
+def redact(entries: list[dict], viewer, may: Callable[[str], bool]) -> list[dict]:
     """Who decided is audit data: the decider's email is only shown to audit
     admins and to the decider's own organisation; others see the organisation.
+    ``may`` says which scopes the request holds (app.auth.privileges.may).
     """
-    from app.auth.utils import role_has_scope
-
-    scopes = list(getattr(getattr(viewer, "role", None), "scopes", None) or [])
-    if role_has_scope(scopes, "audit_logs:admin"):
+    if may("audit_logs:admin"):
         return entries
     for entry in entries:
         if entry.get("user_org_id") != viewer.org_id:
