@@ -76,6 +76,8 @@ The generated token is scoped to `mcp:*` only (no access to the REST API) and is
 !!! warning "Enable auth in production"
     Always set `MCP_AUTH_ENABLED=true` when the MCP endpoint is publicly reachable. Without it, any client can call all tools without authentication.
 
+Hunts and notifications belong to a user, so their tools need a token: with authentication disabled there is no user to look them up for, and they are refused.
+
 
 ## Tools
 
@@ -95,10 +97,10 @@ Tools are the primary interface for AI assistants to query threat intelligence d
 | `search_taxonomy` | `mcp:search_taxonomy` | Search across all MISP taxonomies for matching tag values |
 | `get_sightings` | `mcp:get_sightings` | Retrieve sighting records for an indicator value or attribute UUID |
 | `get_sighting_activity` | `mcp:get_sightings` | Time-series sighting histogram for an indicator (activity over time) |
-| `list_hunts` | `mcp:list_hunts` | List saved threat hunts, optionally filtered by name |
-| `get_hunt_results` | `mcp:get_hunt_results` | Retrieve the latest cached results for a hunt |
-| `get_hunt_history` | `mcp:get_hunt_history` | Run history (timestamps and match counts) for a hunt |
-| `run_hunt` | `mcp:run_hunt` | Execute a hunt immediately and return matching hits |
+| `list_hunts` | `mcp:list_hunts` | List your saved threat hunts, optionally filtered by name |
+| `get_hunt_results` | `mcp:get_hunt_results` | Retrieve the latest cached results for one of your hunts |
+| `get_hunt_history` | `mcp:get_hunt_history` | Run history (timestamps and match counts) for one of your hunts |
+| `run_hunt` | `mcp:run_hunt` | Execute one of your hunts immediately and return matching hits |
 | `get_event_reports` | `mcp:get_event_reports` | Get all reports attached to a specific event UUID |
 | `search_event_reports` | `mcp:search_event_reports` | Full-text search across all event reports |
 | `create_event_report` | `mcp:create_event_report` | Write a new Markdown report and attach it to an event |

@@ -148,6 +148,25 @@ def _check_scope(scope: str) -> None:
     raise PermissionError(f"Missing required scope: {scope}")
 
 
+def _current_user_id(db) -> int:
+    """The calling user, for tools on data that belongs to one user. Also
+    refused when MCP_AUTH_ENABLED is false: there is no user to go by then."""
+    token = get_access_token()
+    if token is None:
+        raise PermissionError("Authentication required")
+    user = users_repository.get_user_by_email(db, email=token.client_id)
+    if user is None:
+        raise PermissionError("User not found")
+    return user.id
+
+
+def _hunt_not_found(hunt_id: int) -> dict:
+    """The same answer for a missing hunt and for another user's."""
+    error_msg = f"Hunt {hunt_id} not found"
+    logger.debug(error_msg)
+    return {"error": error_msg}
+
+
 mcp = FastMCP(
     name="MISP Workbench",
     auth=AuthTokenVerifier() if MCP_AUTH_ENABLED else None,
@@ -933,7 +952,7 @@ def get_sighting_activity(
     annotations={"readOnlyHint": True, "openWorldHint": False, "destructiveHint": False, "idempotentHint": True}
 )
 def list_hunts(filter: Optional[str] = None) -> list[dict]:
-    """List saved threat hunts.
+    """List your saved threat hunts.
 
     Hunts are saved queries that run against the OpenSearch indices
     (attributes, events, or correlations) or against Rulezet. They track
@@ -949,7 +968,9 @@ def list_hunts(filter: Optional[str] = None) -> list[dict]:
     logger.debug(f"Listing hunts with filter: {filter}")
     db = SessionLocal()
     try:
-        query = select(hunt_models.Hunt)
+        query = select(hunt_models.Hunt).where(
+            hunt_models.Hunt.user_id == _current_user_id(db)
+        )
         if filter:
             query = query.where(hunt_models.Hunt.name.ilike(f"%{filter}%"))
         query = query.order_by(hunt_models.Hunt.created_at.desc()).limit(100)
@@ -979,6 +1000,12 @@ def get_hunt_results(hunt_id: int) -> dict:
     """
     _check_scope("mcp:get_hunt_results")
     logger.debug(f"Retrieving results for hunt ID: {hunt_id}")
+    db = SessionLocal()
+    try:
+        if not hunts_repository.get_hunt_by_id(db, hunt_id, _current_user_id(db)):
+            return _hunt_not_found(hunt_id)
+    finally:
+        db.close()
     results = hunts_repository.get_hunt_results(hunt_id)
     if results is None:
         error_msg = f"No results available for hunt {hunt_id}. It may not have been run yet."
@@ -1005,6 +1032,8 @@ def get_hunt_history(hunt_id: int) -> dict:
     logger.debug(f"Retrieving history for hunt ID: {hunt_id}")
     db = SessionLocal()
     try:
+        if not hunts_repository.get_hunt_by_id(db, hunt_id, _current_user_id(db)):
+            return _hunt_not_found(hunt_id)
         history = hunts_repository.get_hunt_history(db, hunt_id)
         result = {
             "hunt_id": hunt_id,
@@ -1034,11 +1063,9 @@ def run_hunt(hunt_id: int) -> dict:
     logger.debug(f"Running hunt with ID: {hunt_id}")
     db = SessionLocal()
     try:
-        result = hunts_repository.execute_hunt_system(db, hunt_id)
+        result = hunts_repository.execute_hunt(db, hunt_id, _current_user_id(db))
         if result is None:
-            error_msg = f"Hunt {hunt_id} not found"
-            logger.debug(error_msg)
-            return {"error": error_msg}
+            return _hunt_not_found(hunt_id)
         logger.debug(f"Completed hunt {hunt_id} with {result['total']} matches")
         return {
             "hunt_id": hunt_id,
