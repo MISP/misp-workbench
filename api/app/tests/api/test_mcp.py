@@ -1,8 +1,11 @@
 import json
+from unittest.mock import patch
 
 import pytest
 from app.auth import auth
+from app.models import hunt as hunt_models
 from app.models import user as user_models
+from app.repositories import hunts as hunts_repository
 from app.settings import get_settings
 from app.tests.api_tester import ApiTester
 from fastapi import status
@@ -417,6 +420,93 @@ class TestMcpToolsCall(ApiTester):
 
 
 # ── MCP resources and prompts ─────────────────────────────────────────────────
+
+
+class TestMcpHunts(ApiTester):
+    """Hunts belong to one user: the tools only reach the caller's own."""
+
+    TOOLS = ["get_hunt_results", "get_hunt_history", "run_hunt"]
+
+    @pytest.fixture(scope="class")
+    def someone_elses_hunt(self, db, user_1: user_models.User):
+        hunt = hunt_models.Hunt(
+            user_id=user_1.id,
+            name="Test Hunt of someone else",
+            query="type:domain",
+            created_at="2026-01-01 00:00:00",
+        )
+        db.add(hunt)
+        db.commit()
+        db.refresh(hunt)
+        yield hunt
+
+    @pytest.fixture(autouse=True)
+    def cached_runs(self):
+        """Every hunt has results and history, and running one finds nothing."""
+        found = {"total": 0, "hits": []}
+        with patch.object(
+            hunts_repository, "get_hunt_results", return_value=found
+        ), patch.object(
+            hunts_repository, "get_hunt_history", return_value=[]
+        ), patch.object(
+            hunts_repository,
+            "_run_hunt",
+            side_effect=lambda db, hunt: {"hunt": hunt, **found},
+        ) as self.run:
+            yield
+
+    def _call(self, mcp_client, auth_token, name, **arguments):
+        data = _mcp_request(
+            mcp_client,
+            "tools/call",
+            {"name": name, "arguments": arguments},
+            auth_token=auth_token,
+        )
+        return data["result"]
+
+    @pytest.mark.parametrize("scopes", [["mcp:*"], ["*"]])
+    @pytest.mark.parametrize("arguments", [{}, {"filter": "test hunt"}])
+    def test_list_hunts_only_lists_your_own(
+        self, mcp_client, auth_token, hunt_1, someone_elses_hunt, arguments
+    ):
+        result = self._call(mcp_client, auth_token, "list_hunts", **arguments)
+
+        assert not result.get("isError")
+        hunts = result["structuredContent"]["result"]
+        assert [h["id"] for h in hunts] == [hunt_1.id]
+
+    @pytest.mark.parametrize("scopes", [["mcp:*"]])
+    @pytest.mark.parametrize("tool", TOOLS)
+    def test_your_own_hunt(self, mcp_client, auth_token, hunt_1, tool):
+        result = self._call(mcp_client, auth_token, tool, hunt_id=hunt_1.id)
+
+        assert not result.get("isError")
+        assert "error" not in json.loads(result["content"][0]["text"])
+
+    @pytest.mark.parametrize("scopes", [["mcp:*"], ["*"]])
+    @pytest.mark.parametrize("tool", TOOLS)
+    def test_someone_elses_hunt_is_not_found(
+        self, mcp_client, auth_token, someone_elses_hunt, tool
+    ):
+        hunt_id = someone_elses_hunt.id
+        result = self._call(mcp_client, auth_token, tool, hunt_id=hunt_id)
+
+        assert json.loads(result["content"][0]["text"]) == {
+            "error": f"Hunt {hunt_id} not found"
+        }
+        self.run.assert_not_called()
+
+    @pytest.mark.parametrize("tool", ["list_hunts", *TOOLS])
+    def test_refused_without_a_user(self, tool):
+        from app.routers import mcp
+
+        arguments = {} if tool == "list_hunts" else {"hunt_id": 1}
+        function = getattr(mcp, tool)
+        with patch.object(mcp, "MCP_AUTH_ENABLED", False), pytest.raises(
+            PermissionError
+        ):
+            getattr(function, "fn", function)(**arguments)
+        self.run.assert_not_called()
 
 
 class TestMcpResources(ApiTester):
