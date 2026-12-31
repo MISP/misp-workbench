@@ -172,6 +172,7 @@ class ApiTester:
         from app.models import user_setting as user_setting_models
 
         db.query(user_setting_models.UserSetting).delete(synchronize_session=False)
+        db.query(module_models.UserModuleSettings).delete(synchronize_session=False)
         db.query(user_models.User).delete(synchronize_session=False)
         db.query(module_models.ModuleSettings).delete(synchronize_session=False)
         db.query(taxonomy_models.TaxonomyEntry).delete(synchronize_session=False)

@@ -63,6 +63,18 @@ Some modules require configuration (API keys, endpoints, etc.). If a module has 
 <img src="../../screenshots/enrichments/misp-workbench-5_module-settings.png#only-light">
 <img src="../../screenshots/enrichments/misp-workbench-5_module-settings-dark.png#only-dark">
 
+### Using your own settings
+
+To query a module with your own API key rather than the shared one, click **my settings** on an enabled module. This needs the `modules:query` scope, not `modules:update`.
+
+- Only credentials can be your own: API keys, tokens, usernames, passwords and the like. The rest, such as URLs, proxies and limits, is set by an administrator with **configure** and applies to everyone, so users can't choose what the misp-modules service connects to.
+- Your credentials are used **instead of** all the shared ones, never mixed with them, so fill in all that the module needs.
+- They apply to all your queries: enriching attributes and objects, test queries, the MCP `enrich_indicator` tool, and `ctx.enrich` in reactor scripts you own.
+- Saved values are never sent back, only the names of the settings you filled in. Saving replaces them all.
+- Click **Use shared credentials** to remove yours.
+
+An administrator can enable a module without setting its credentials, so that only users with their own get results.
+
 ### Testing a module
 
 Click **query** on an enabled module to send a test query directly from the settings page.
@@ -107,6 +119,9 @@ Results are added to the event next to the object; the object itself isn't chang
 |---|---|---|---|
 | `GET` | `/modules/` | List all modules (optionally filter by `enabled`) | `modules:read` |
 | `PATCH` | `/modules/{name}` | Enable/disable or configure a module | `modules:update` |
+| `GET` | `/modules/user-settings` | List the modules you have your own settings for, without the values | `modules:query` |
+| `PUT` | `/modules/{name}/user-settings` | Set your own settings for an enabled module | `modules:query` |
+| `DELETE` | `/modules/{name}/user-settings` | Go back to the shared settings | `modules:query` |
 | `POST` | `/modules/query` | Query a module with an attribute | `modules:query` |
 | `POST` | `/objects/{uuid}/enrich` | Query a module that takes whole objects with an object | `objects:read`, `modules:query` |
 
@@ -131,7 +146,7 @@ POST /modules/query
 }
 ```
 
-The stored module configuration is merged automatically — you do not need to pass it in the request. The response follows the misp-modules result format with `Attribute` and `Object` arrays.
+The stored module configuration, yours if you have one and the shared one otherwise, is used automatically — you do not need to pass it in the request. The response follows the misp-modules result format with `Attribute` and `Object` arrays.
 
 Querying a module that isn't enabled returns a 409.
 
@@ -157,3 +172,16 @@ PATCH /modules/virustotal
   }
 }
 ```
+
+### Setting your own module settings
+
+```json
+PUT /modules/virustotal/user-settings
+{
+  "config": {
+    "apikey": "your-personal-api-key"
+  }
+}
+```
+
+Returns `{"module_name": "virustotal", "keys": ["apikey"]}`. A setting that isn't a credential returns a 422, and a module that isn't enabled a 409. `GET /modules/` lists the names you can set as `user_settings`.

@@ -181,7 +181,7 @@ def enrich_object(
     )
     try:
         return modules_repository.query_module_with_object(
-            db, enrichment.module, misp_object
+            db, enrichment.module, misp_object, user_id=user.id
         )
     except modules_repository.ModuleNotEnabledError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error))

@@ -225,3 +225,113 @@ class TestModulesResource(ApiTester):
             headers={"Authorization": "Bearer " + auth_token},
         )
         assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    @pytest.mark.parametrize("scopes", [["modules:query"]])
+    def test_user_module_settings(
+        self,
+        client: TestClient,
+        db,
+        api_tester_user,
+        user_1,
+        module_1_settings: module_models.ModuleSettings,
+        auth_token: auth.Token,
+    ):
+        name = module_1_settings.module_name
+        url = f"/modules/{name}/user-settings"
+        headers = {"Authorization": "Bearer " + auth_token}
+        shared = {"username": "shared", "apikey": "shared", "url": "https://shared"}
+        module_1_settings.config = shared
+        # Another user's are neither listed nor used.
+        db.add(
+            module_models.UserModuleSettings(
+                user_id=user_1.id, module_name=name, config={"apikey": "theirs"}
+            )
+        )
+        db.commit()
+
+        def sent_config():
+            with patch("app.repositories.modules.requests.post") as mock_post:
+                mock_post.return_value = MagicMock(json=MagicMock(return_value={}))
+                response = client.post(
+                    "/modules/query",
+                    headers=headers,
+                    json={"module": name, "attribute": {"type": "ip-dst"}},
+                )
+            assert response.status_code == status.HTTP_200_OK
+            return json.loads(mock_post.call_args.args[1])["config"]
+
+        assert client.get("/modules/user-settings", headers=headers).json() == []
+        assert sent_config() == shared
+
+        # None of the shared credentials are left, but the rest is.
+        response = client.put(
+            url, headers=headers, json={"config": {"token": "own", "apikey": ""}}
+        )
+        assert response.status_code == status.HTTP_200_OK, response.text
+        assert response.json() == {"module_name": name, "keys": ["token"]}
+        assert sent_config() == {"token": "own", "url": "https://shared"}
+
+        # Replaces what was there, and only names are told.
+        client.put(url, headers=headers, json={"config": {"apikey": "own"}})
+        assert sent_config() == {"apikey": "own", "url": "https://shared"}
+        listed = client.get("/modules/user-settings", headers=headers)
+        assert listed.json() == [{"module_name": name, "keys": ["apikey"]}]
+
+        response = client.delete(url, headers=headers)
+        assert response.status_code == status.HTTP_204_NO_CONTENT
+        assert sent_config() == shared
+        assert (
+            db.query(module_models.UserModuleSettings)
+            .filter_by(user_id=user_1.id)
+            .count()
+            == 1
+        )
+
+    @pytest.mark.parametrize("scopes", [["modules:query"]])
+    def test_set_user_module_settings_refused(
+        self,
+        client: TestClient,
+        module_1_settings: module_models.ModuleSettings,
+        auth_token: auth.Token,
+    ):
+        headers = {"Authorization": "Bearer " + auth_token}
+        empty = client.put(
+            f"/modules/{module_1_settings.module_name}/user-settings",
+            headers=headers,
+            json={"config": {"apikey": " "}},
+        )
+        # What a module connects to is not a user's to choose.
+        for key in ("url", "custom_API", "nameserver", "proxy_password", "region"):
+            refused = client.put(
+                f"/modules/{module_1_settings.module_name}/user-settings",
+                headers=headers,
+                json={"config": {"apikey": "own", key: "http://169.254.169.254"}},
+            )
+            assert refused.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+            assert key in refused.json()["detail"]
+        listed = client.get("/modules/user-settings", headers=headers)
+        assert listed.json() == []
+        disabled = client.put(
+            "/modules/nope/user-settings",
+            headers=headers,
+            json={"config": {"apikey": "own"}},
+        )
+        assert empty.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert disabled.status_code == status.HTTP_409_CONFLICT
+
+    @pytest.mark.parametrize("scopes", [["modules:read"]])
+    @pytest.mark.parametrize(
+        "method,path",
+        [
+            ("GET", "/modules/user-settings"),
+            ("PUT", "/modules/mmdb_lookup/user-settings"),
+            ("DELETE", "/modules/mmdb_lookup/user-settings"),
+        ],
+    )
+    def test_user_module_settings_unauthorized(
+        self, client: TestClient, auth_token: auth.Token, method: str, path: str
+    ):
+        response = client.request(
+            method, path, headers={"Authorization": "Bearer " + auth_token}
+        )
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED

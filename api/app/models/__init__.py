@@ -9,7 +9,7 @@ from app.models.hunt import Hunt  # noqa
 from app.models.indicator_review import IndicatorReview  # noqa
 from app.models.indicator_tag import IndicatorTag  # noqa
 from app.models.lab import LabExecution, LabFolder, LabNotebook  # noqa
-from app.models.module import ModuleSettings  # noqa
+from app.models.module import ModuleSettings, UserModuleSettings  # noqa
 from app.models.organisation import Organisation  # noqa
 from app.models.profile_release import ProfileRelease  # noqa
 from app.models.reactor import ReactorRun, ReactorScript  # noqa

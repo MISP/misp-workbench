@@ -177,7 +177,8 @@ class ReactorContext:
         """Run a MISP expansion module on a single indicator and return its result.
 
         Counts against ``max_writes`` because enrichments hit external services
-        with their own quotas. The module must be enabled in admin settings.
+        with their own quotas. The module must be enabled in admin settings,
+        and is queried with the script owner's own settings if they have any.
         """
         self._account_write()
         query = module_schemas.ModuleQuery(
@@ -186,7 +187,9 @@ class ReactorContext:
             config=config,
         )
         try:
-            result = modules_repository.query_module(self._db, query)
+            result = modules_repository.query_module(
+                self._db, query, user_id=self._script.user_id
+            )
         except Exception as e:
             self._audit(
                 "module.enrich.error",

@@ -331,7 +331,8 @@ class TestEnrich:
             )
 
         assert result == {"results": [{"types": ["domain"], "values": ["evil.tld"]}]}
-        (passed_db, passed_query), _ = query_module.call_args
+        (passed_db, passed_query), passed = query_module.call_args
+        assert passed == {"user_id": script.user_id}
         assert passed_db is db
         assert passed_query.module == "dns"
         assert passed_query.attribute == {"type": "ip-src", "value": "1.2.3.4", "uuid": ""}

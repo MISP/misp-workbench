@@ -65,6 +65,7 @@ const FAKE_MODULES = [
     },
     enabled: true,
     config: { apikey: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" },
+    user_settings: ["apikey"],
   },
 ];
 
@@ -191,6 +192,15 @@ async function stubModuleRoutes(page: Page, attributeUuid: string) {
       body: JSON.stringify(body),
     });
   });
+
+  // GET /modules/user-settings — none of their own
+  await page.route(/:\d+\/modules\/user-settings$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: "[]",
+    }),
+  );
 
   // PATCH /modules/{name} — accept config/enabled updates silently
   await page.route(/:\d+\/modules\/[^/?]+$/, (route) => {

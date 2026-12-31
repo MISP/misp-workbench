@@ -2,15 +2,28 @@
 import { ref, computed, nextTick } from "vue";
 import { storeToRefs } from "pinia";
 import Spinner from "@/components/misc/Spinner.vue";
-import { useModulesStore } from "@/stores";
+import { authHelper } from "@/helpers";
+import { useAuthStore, useModulesStore } from "@/stores";
 import ConfigureModuleModal from "@/components/settings/modules/ConfigureModuleModal.vue";
 import QueryModuleModal from "@/components/settings/modules/QueryModuleModal.vue";
+import UserModuleSettingsModal from "@/components/settings/modules/UserModuleSettingsModal.vue";
 import { Modal } from "bootstrap";
 
 const modulesStore = useModulesStore();
-const { modules, status } = storeToRefs(modulesStore);
+const { modules, status, userSettings } = storeToRefs(modulesStore);
+const { scopes } = storeToRefs(useAuthStore());
+
+const canUpdate = computed(() =>
+  authHelper.hasScope(scopes.value || [], "modules:update"),
+);
+const canQuery = computed(() =>
+  authHelper.hasScope(scopes.value || [], "modules:query"),
+);
 
 modulesStore.getAll();
+if (canQuery.value) {
+  modulesStore.getUserSettings().catch((error) => (status.value = { error }));
+}
 
 const searchTerm = ref("");
 
@@ -38,6 +51,7 @@ function dismissErrors() {
 
 const configureModuleModal = ref(null);
 const queryModuleModal = ref(null);
+const userModuleSettingsModal = ref(null);
 const selectedModule = ref(null);
 
 function showConfigureModuleModal() {
@@ -65,6 +79,16 @@ function openQueryModuleModal(module) {
   selectedModule.value = module;
   nextTick(() => {
     showQueryModuleModal();
+  });
+}
+
+function openUserModuleSettingsModal(module) {
+  selectedModule.value = module;
+  nextTick(() => {
+    userModuleSettingsModal.value = new Modal(
+      document.getElementById("userModuleSettingsModal"),
+    );
+    userModuleSettingsModal.value.show();
   });
 }
 
@@ -192,7 +216,7 @@ function handleModuleConfigUpdate(event) {
             query
           </button>
           <button
-            v-if="module.meta.config"
+            v-if="module.meta.config && canUpdate"
             type="button"
             class="btn btn-secondary position-relative m-2"
             @click="openConfigureModuleModal(module)"
@@ -206,6 +230,21 @@ function handleModuleConfigUpdate(event) {
               <span class="visually-hidden">custom settings</span>
             </span>
           </button>
+          <button
+            v-if="canQuery && module.enabled && module.user_settings?.length"
+            type="button"
+            class="btn btn-outline-secondary position-relative m-2"
+            @click="openUserModuleSettingsModal(module)"
+          >
+            my settings
+            <span
+              v-if="userSettings[module.name]"
+              class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-info"
+            >
+              {{ userSettings[module.name].length }}
+              <span class="visually-hidden">settings of your own</span>
+            </span>
+          </button>
         </div>
       </div>
     </div>
@@ -216,6 +255,12 @@ function handleModuleConfigUpdate(event) {
       :modal="configureModuleModal"
       :module="selectedModule"
       @module-config-updated="handleModuleConfigUpdate"
+    />
+    <UserModuleSettingsModal
+      v-if="selectedModule"
+      :key="selectedModule.name"
+      :modal="userModuleSettingsModal"
+      :module="selectedModule"
     />
     <QueryModuleModal
       id="queryModuleModal"
