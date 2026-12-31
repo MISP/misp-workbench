@@ -232,7 +232,7 @@ Exit point. Delegates to the GeoIP enrichment pipeline, then to the servo chain.
 
 The extension point for [transformation servos](../tech-lab/servos.md) — ingest pipelines authored from the Tech Lab UI. Unlike the pipelines above, its **content** is owned by the misp-workbench API, which rebuilds it from the enabled servos after every change and again at startup.
 
-It ships with an empty processor list, and that file is what `setup-opensearch` applies on each stack start. The empty file is not optional: OpenSearch's `pipeline` processor has no `ignore_missing_pipeline` option, so a pipeline referenced from `misp-attributes_final` must always exist or every attribute write fails. Shipping it guarantees that on a fresh cluster.
+It ships with an empty processor list, and that file is what `setup-opensearch` creates it from when it is missing. The empty file is not optional: OpenSearch's `pipeline` processor has no `ignore_missing_pipeline` option, so a pipeline referenced from `misp-attributes_final` must always exist or every attribute write fails. Shipping it guarantees that on a fresh cluster.
 
 ```json
 {

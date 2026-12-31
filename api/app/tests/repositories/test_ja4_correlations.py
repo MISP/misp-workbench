@@ -141,7 +141,7 @@ class TestJa4Backfill(ApiTester):
     def reindex(self):
         task_id = correlations_repository.start_ja4_reindex()
         for _ in range(100):
-            status = correlations_repository.ja4_reindex_status(task_id)
+            status = correlations_repository.reindex_status(task_id)
             if status["completed"]:
                 break
             time.sleep(0.1)

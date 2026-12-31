@@ -12,9 +12,9 @@ Two constraints shape this module:
 
 - OpenSearch 3.x's ``pipeline`` processor has no ``ignore_missing_pipeline``, so
   ``misp-attributes_servos`` must always exist. It ships as a repo file with an
-  empty processor list, which ``opensearch/entrypoint.sh`` PUTs on every stack
-  start -- wiping the chain. ``sync()`` therefore runs at API startup too, not
-  just after a mutation.
+  empty processor list, which ``app.upgrade.opensearch`` creates it from when it
+  is missing. ``sync()`` therefore runs at API startup too, not just after a
+  mutation.
 - A failing servo must never stop an attribute from being indexed, so every
   chain entry carries an ``on_failure`` that records the message on the document
   instead of letting the failure propagate.

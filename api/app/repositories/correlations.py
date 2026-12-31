@@ -1220,8 +1220,9 @@ def start_ja4_reindex() -> str:
     return response["task"]
 
 
-def ja4_reindex_status(task_id: str) -> dict:
-    """``{"completed", "total", "updated", "failures"}`` of a running reindex."""
+def reindex_status(task_id: str) -> dict:
+    """``{"completed", "total", "updated", "failures"}`` of a running
+    update_by_query."""
     response = get_opensearch_client().tasks.get(task_id=task_id)
     # counters live under task.status while running, under response once done
     status = response.get("response") or response.get("task", {}).get("status", {})
@@ -1229,7 +1230,9 @@ def ja4_reindex_status(task_id: str) -> dict:
         "completed": bool(response.get("completed")),
         "total": status.get("total", 0),
         "updated": status.get("updated", 0),
-        "failures": list(status.get("failures") or []),
+        # a task that crashed has an error and no response
+        "failures": list(status.get("failures") or [])
+        + ([response["error"]] if response.get("error") else []),
     }
 
 

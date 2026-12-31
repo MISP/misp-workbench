@@ -1,0 +1,19 @@
+[Unit]
+Description=misp-workbench API
+Wants=network-online.target
+After=network-online.target postgresql.service redis.service redis-server.service opensearch.service
+
+[Service]
+User=misp-workbench
+WorkingDirectory=/opt/misp-workbench/api
+# Defaults, for what the file after them does not set.
+Environment=API_LISTEN_HOST=127.0.0.1 API_LISTEN_PORT=8080 API_PROXY_IP=127.0.0.1
+EnvironmentFile=/opt/misp-workbench/.env
+ExecStart=/usr/local/bin/poetry run uvicorn app.main:app --host ${API_LISTEN_HOST} --port ${API_LISTEN_PORT} --forwarded-allow-ips ${API_PROXY_IP}
+# Only the main process is told to stop: it ends its children itself.
+KillMode=mixed
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

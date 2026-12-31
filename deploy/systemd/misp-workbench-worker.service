@@ -1,0 +1,17 @@
+[Unit]
+Description=misp-workbench Celery worker (user actions, periodic jobs)
+Wants=network-online.target
+After=network-online.target postgresql.service redis.service redis-server.service opensearch.service
+
+[Service]
+User=misp-workbench
+WorkingDirectory=/opt/misp-workbench/api
+EnvironmentFile=/opt/misp-workbench/.env
+ExecStart=/usr/local/bin/poetry run celery -A app.worker.tasks worker --loglevel=info --hostname worker@%%h --queues=celery,maintenance --autoscale=4,10 -E
+# Only the main process is told to stop: it ends its children itself.
+KillMode=mixed
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -92,11 +92,11 @@ attributes** runs every stored attribute through the rules again, in the
 background. So does the CLI:
 
 ```bash
-docker compose exec api poetry run python -m app.cli normalise-attributes
+docker compose exec api poetry run python -m app.cli normalise-attributes --wait
 ```
 
-Run it once after upgrading, so attributes stored before normalisation
-existed are normalised too.
+[Upgrades](../upgrading.md) run it once, so attributes stored before
+normalisation existed are normalised too.
 
 ## How it works
 
