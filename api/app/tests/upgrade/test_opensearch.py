@@ -1,10 +1,14 @@
 """The OpenSearch setup against a real cluster, on indices of its own."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
+import requests
 from app.tests.api_tester import require_test_environment
 from app.upgrade import opensearch
+from opensearchpy.exceptions import AuthenticationException
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 from opensearchpy.exceptions import NotFoundError
 
 INDEX = "test-upgrade-setup"
@@ -147,3 +151,108 @@ def test_missing_definitions_are_an_error(client, tmp_path, monkeypatch):
         opensearch.Setup(client).run()
     with pytest.raises(NotFoundError):
         client.ingest.get_pipeline(id=PIPELINE)
+
+
+class FakeCluster:
+    """Stands in for the OpenSearch class: ``answers`` maps a login to the
+    error it gets, if any."""
+
+    def __init__(self, monkeypatch, answers, **env):
+        self.answers, self.tried, self.slept = answers, [], []
+        for name in ("USERNAME", "PASSWORD", "INITIAL_ADMIN_PASSWORD"):
+            monkeypatch.delenv(f"OPENSEARCH_{name}", raising=False)
+        for name, value in env.items():
+            monkeypatch.setenv(f"OPENSEARCH_{name}", value)
+        monkeypatch.setattr(opensearch, "OpenSearch", self.client)
+        monkeypatch.setattr(
+            opensearch,
+            "time",
+            SimpleNamespace(monotonic=lambda: sum(self.slept), sleep=self.slept.append),
+        )
+
+    def client(self, http_auth, **options):
+        def info():
+            self.tried.append(http_auth)
+            answer = self.answers[http_auth]
+            error = answer.pop(0) if answer else None
+            if error:
+                raise error
+
+        return SimpleNamespace(info=info, auth=http_auth)
+
+
+REFUSED = AuthenticationException(401, "Unauthorized")
+DOWN = OpenSearchConnectionError("N/A", "refused", None)
+
+
+def test_logs_in_as_admin_when_the_user_is_not_there_yet(monkeypatch):
+    cluster = FakeCluster(
+        monkeypatch,
+        {("api", "a"): [REFUSED], ("admin", "b"): []},
+        USERNAME="api",
+        PASSWORD="a",
+        INITIAL_ADMIN_PASSWORD="b",
+    )
+    assert opensearch.connect().auth == ("admin", "b")
+    assert cluster.slept == []
+
+
+def test_waits_for_the_cluster_to_be_up(monkeypatch):
+    cluster = FakeCluster(monkeypatch, {None: [DOWN, DOWN]})
+    assert opensearch.connect(60).auth is None
+    assert len(cluster.slept) == 2
+
+
+def test_gives_up_on_a_cluster_that_stays_down(monkeypatch):
+    cluster = FakeCluster(monkeypatch, {None: [DOWN] * 9})
+    with pytest.raises(OpenSearchConnectionError):
+        opensearch.connect(4)
+    assert sum(cluster.slept) == 4
+
+
+def test_dashboards_password(monkeypatch):
+    calls = []
+    client = SimpleNamespace(
+        transport=SimpleNamespace(perform_request=lambda *a, **k: calls.append((a, k)))
+    )
+    monkeypatch.setenv("OPENSEARCH_DASHBOARDS_PASSWORD", "secret")
+    opensearch.set_dashboards_password(client)
+    ((method, path), options) = calls[0]
+    assert (method, path.rsplit("/", 1)[1]) == ("PUT", "dashboards_system")
+    assert options["body"]["password"] == "secret"
+
+
+@pytest.mark.parametrize("production", [True, False])
+def test_saved_objects(tmp_path, monkeypatch, production):
+    """One that can't be imported doesn't keep the others from it."""
+    for kind in ("dashboards", "index-patterns"):
+        (tmp_path / kind).mkdir()
+        (tmp_path / kind / f"{kind}.ndjson").write_text("{}")
+    monkeypatch.setattr(opensearch, "DEFINITIONS_DIR", tmp_path)
+    monkeypatch.setattr(opensearch, "production", lambda: production)
+    for name in ("DASHBOARDS_SCHEME", "DASHBOARD_HOSTNAME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OPENSEARCH_DASHBOARDS_PORT", "5601")
+    monkeypatch.setenv("OPENSEARCH_DASHBOARDS_PASSWORD", "secret")
+    posted, reported = [], []
+
+    def post(url, files, auth, **options):
+        posted.append((url.split("/api/")[0], auth))
+        if len(posted) == 1:
+            raise requests.ConnectionError("refused")
+        return SimpleNamespace(raise_for_status=lambda: None)
+
+    monkeypatch.setattr(requests, "post", post)
+    opensearch.import_saved_objects(reported.append)
+
+    assert reported == [
+        "WARNING: could not import index-patterns.ndjson: refused",
+        "imported dashboards.ndjson into Dashboards",
+    ]
+    assert set(posted) == {
+        (
+            ("https://dashboards:5601", ("dashboards_system", "secret"))
+            if production
+            else ("http://dashboards:5601", None)
+        )
+    }

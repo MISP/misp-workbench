@@ -1,3 +1,5 @@
+import inspect
+
 import pytest
 import typer
 from app.database import SessionLocal
@@ -119,3 +121,73 @@ def test_every_queue_is_checked():
     from app.routers.diagnostics import CELERY_QUEUES
 
     assert set(checks.QUEUE_SERVICES) == set(CELERY_QUEUES)
+
+
+# Called as a function, a command gets no defaults: an option left out is
+# typer's description of it, which counts as true.
+@pytest.mark.parametrize(
+    "job, command, options",
+    [
+        ("normalise-attributes", "normalise_attributes", {"wait": True}),
+        (
+            "backfill-ja4",
+            "backfill_ja4",
+            {"dry_run": False, "skip_correlations": False},
+        ),
+        ("load-warninglists", "load_warninglists", {"evaluate": True}),
+        ("backfill-deleted-events", "backfill_deleted_events", {"dry_run": False}),
+        (
+            "sync-event-counts",
+            "sync_event_counts",
+            {"event_uuid": None, "dry_run": False},
+        ),
+        ("rebuild-indicators", "rebuild_indicators", {"wait": 1800}),
+    ],
+)
+def test_jobs_give_commands_every_option(monkeypatch, job, command, options):
+    from app.cli import __main__ as cli
+
+    assert set(inspect.signature(getattr(cli, command)).parameters) == set(options)
+    calls = []
+    monkeypatch.setattr(cli, command, lambda **given: calls.append(given))
+    _run(job)
+    assert calls == [options]
+
+
+def _run(name):
+    next(job for job in jobs.JOBS if job.name == name).run()
+
+
+def test_lists_that_do_not_load_are_a_failure(monkeypatch):
+    from app.repositories import users
+    from app.worker import tasks
+
+    loaded = {"value": True}
+    monkeypatch.setattr(tasks, "load_taxonomies", lambda: loaded["value"])
+    monkeypatch.setattr(tasks, "load_galaxies", lambda user_id: loaded["value"])
+    monkeypatch.setattr(users, "get_users", lambda db, skip, limit: ["user"])
+    _run("load-taxonomies")
+    _run("load-galaxies")
+
+    loaded["value"] = False
+    for name in ("load-taxonomies", "load-galaxies"):
+        with pytest.raises(jobs.JobFailed, match="see the error above"):
+            _run(name)
+
+    monkeypatch.setattr(users, "get_users", lambda db, skip, limit: [])
+    with pytest.raises(jobs.JobFailed, match="create-user"):
+        _run("load-galaxies")
+
+
+def test_lookup_cache_waits_for_a_rebuild_that_is_running(monkeypatch):
+    from app.repositories import lookup
+
+    slept, results = [], [None, None, 0]
+    monkeypatch.setattr(jobs.time, "sleep", slept.append)
+    monkeypatch.setattr(lookup, "rebuild_cache", lambda: results.pop(0))
+    _run("rebuild-lookup-cache")
+    assert (results, len(slept)) == ([], 2)
+
+    monkeypatch.setattr(lookup, "rebuild_cache", lambda: None)
+    with pytest.raises(jobs.JobFailed, match="still running"):
+        _run("rebuild-lookup-cache")
