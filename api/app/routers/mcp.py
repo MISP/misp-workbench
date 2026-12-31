@@ -1271,7 +1271,9 @@ def enrich_indicator(value: str, type: str, module: str) -> dict:
             module=module,
             attribute={"type": type, "value": value, "uuid": ""},
         )
-        result = modules_repository.query_module(db, query)
+        # No user to go by when MCP_AUTH_ENABLED is false: the shared settings.
+        user_id = _current_user_id(db) if get_access_token() else None
+        result = modules_repository.query_module(db, query, user_id=user_id)
         logger.debug(f"Enrichment completed for {value} via {module}")
         return result
     except Exception as e:

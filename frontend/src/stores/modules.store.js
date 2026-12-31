@@ -10,6 +10,8 @@ export const useModulesStore = defineStore({
     modules: [],
     module: {},
     moduleResponse: {},
+    // Names of the settings the user has of their own, by module.
+    userSettings: {},
     status: {
       loading: false,
       updating: false,
@@ -53,6 +55,23 @@ export const useModulesStore = defineStore({
         .then(() => (module.config = module.config))
         .catch((error) => (this.status = { error }))
         .finally(() => (module.updating = false));
+    },
+    async getUserSettings() {
+      const settings = await fetchWrapper.get(`${baseUrl}/user-settings`);
+      this.userSettings = Object.fromEntries(
+        settings.map(({ module_name, keys }) => [module_name, keys]),
+      );
+    },
+    async setUserSettings(name, config) {
+      const { keys } = await fetchWrapper.put(
+        `${baseUrl}/${name}/user-settings`,
+        { config },
+      );
+      this.userSettings[name] = keys;
+    },
+    async deleteUserSettings(name) {
+      await fetchWrapper.delete(`${baseUrl}/${name}/user-settings`);
+      delete this.userSettings[name];
     },
     async query(request) {
       this.status = { loading: true };

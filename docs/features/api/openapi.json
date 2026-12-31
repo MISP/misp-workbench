@@ -6532,6 +6532,140 @@
         }
       }
     },
+    "/modules/user-settings": {
+      "get": {
+        "tags": [
+          "Modules"
+        ],
+        "summary": "Get User Module Settings",
+        "description": "The modules the caller has settings of their own for, without the values.",
+        "operationId": "get_user_module_settings_modules_user_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserModuleSettings"
+                  },
+                  "type": "array",
+                  "title": "Response Get User Module Settings Modules User Settings Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "modules:query"
+            ]
+          }
+        ]
+      }
+    },
+    "/modules/{module_name}/user-settings": {
+      "put": {
+        "tags": [
+          "Modules"
+        ],
+        "summary": "Set User Module Settings",
+        "description": "Have the caller's queries to a module use these credentials instead of\nthe shared ones. Replaces all they had for it. Other settings, such as URLs,\nare refused: only an administrator sets those.",
+        "operationId": "set_user_module_settings_modules__module_name__user_settings_put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "modules:query"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "module_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Module Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserModuleSettingsUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserModuleSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Modules"
+        ],
+        "summary": "Delete User Module Settings",
+        "description": "Go back to the shared credentials of a module.",
+        "operationId": "delete_user_module_settings_modules__module_name__user_settings_delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": [
+              "modules:query"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "module_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Module Name"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/modules/{module_name}": {
       "patch": {
         "tags": [
@@ -29581,6 +29715,14 @@
               }
             ],
             "title": "Config"
+          },
+          "user_settings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "User Settings",
+            "default": []
           }
         },
         "type": "object",
@@ -37228,6 +37370,45 @@
           "role_id"
         ],
         "title": "UserCreate"
+      },
+      "UserModuleSettings": {
+        "properties": {
+          "module_name": {
+            "type": "string",
+            "title": "Module Name"
+          },
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keys"
+          }
+        },
+        "type": "object",
+        "required": [
+          "module_name",
+          "keys"
+        ],
+        "title": "UserModuleSettings",
+        "description": "Which settings the caller has of their own. The values, API keys mostly,\nare never sent back."
+      },
+      "UserModuleSettingsUpdate": {
+        "properties": {
+          "config": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Config"
+          }
+        },
+        "type": "object",
+        "required": [
+          "config"
+        ],
+        "title": "UserModuleSettingsUpdate",
+        "description": "All of the caller's own credentials for a module; empty ones are left out."
       },
       "UserResetPassword": {
         "properties": {

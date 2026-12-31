@@ -1,6 +1,6 @@
 from typing import Optional, Union
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class ModuleAttributes(BaseModel):
@@ -27,11 +27,35 @@ class ModuleBase(BaseModel):
     meta: ModuleMeta
     enabled: bool
     config: Optional[dict]
+    # Names of the settings users may have of their own: credentials.
+    user_settings: list[str] = []
 
 
 class ModuleSettingsUpdate(BaseModel):
     enabled: Optional[bool] = None
     config: Optional[dict] = None
+
+
+class UserModuleSettingsUpdate(BaseModel):
+    """All of the caller's own credentials for a module; empty ones are left out."""
+
+    config: dict[str, str]
+
+    @field_validator("config")
+    @classmethod
+    def _drop_empty(cls, config: dict[str, str]) -> dict[str, str]:
+        config = {key: value for key, value in config.items() if value.strip()}
+        if not config:
+            raise ValueError("at least one setting is needed")
+        return config
+
+
+class UserModuleSettings(BaseModel):
+    """Which settings the caller has of their own. The values, API keys mostly,
+    are never sent back."""
+
+    module_name: str
+    keys: list[str]
 
 
 class Module(ModuleBase):
