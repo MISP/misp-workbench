@@ -201,8 +201,9 @@ jobs:
         run: shellcheck scripts/upgrade.sh
       - name: Check the systemd units
         run: |
-          sed -i 's|/usr/local/bin/poetry|/bin/true|; s|/opt/misp-workbench/api|/tmp|; /^User=/d' deploy/systemd/*.service
-          systemd-analyze verify deploy/systemd/*.service
+          cp -r deploy/systemd "$RUNNER_TEMP/units"
+          sed -i 's|/usr/local/bin/poetry|/bin/true|; s|/opt/misp-workbench/api|/tmp|; /^User=/d' "$RUNNER_TEMP"/units/*.service
+          systemd-analyze verify "$RUNNER_TEMP"/units/*.service
       - name: Test
         run: |
           pip install pytest
