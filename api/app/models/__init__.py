@@ -24,6 +24,7 @@ from app.models.sharing_groups import (  # noqa
 from app.models.sink import Sink  # noqa
 from app.models.tag import Tag  # noqa
 from app.models.taxii import TaxiiCollection, TaxiiObject  # noqa
+from app.models.upgrade_job import UpgradeJob  # noqa
 from app.models.user import User  # noqa
 from app.models.user_setting import UserSetting  # noqa
 from app.models.warninglist import Warninglist, WarninglistEntry  # noqa

@@ -51,10 +51,12 @@ from app.services.redis import get_redis_client
 from app.services.runtime_settings_provider import get_runtime_settings
 from app.services.tech_lab.lab import nbformat_io
 from app.services.tech_lab.servos import chain as servo_chain
+from app.upgrade.__main__ import app as upgrade_app
 from app.worker import tasks
 from sqlalchemy import delete, select
 
 app = typer.Typer()
+app.add_typer(upgrade_app, name="upgrade")
 
 
 @app.command()
@@ -1437,6 +1439,26 @@ def sync_event_counts(
     )
 
 
+def _wait_for_reindex(task_id: str) -> dict:
+    """Follow a background update_by_query to its end."""
+    import time
+
+    interval = 2
+    while True:
+        status = correlations_repository.reindex_status(task_id)
+        if status["completed"]:
+            break
+        if status["total"]:
+            typer.echo(f"  {status['updated']}/{status['total']}")
+        time.sleep(interval)
+        # Every few seconds at first, every minute for the hours-long ones.
+        interval = min(interval * 1.5, 60)
+
+    for failure in status["failures"][:10]:
+        typer.echo(f"  failed: {failure}", err=True)
+    return status
+
+
 @app.command()
 def backfill_ja4(
     dry_run: bool = typer.Option(
@@ -1456,8 +1478,6 @@ def backfill_ja4(
     index's final pipeline runs too, so geoip and any enabled servos are
     re-applied to those attributes. Rebuilt correlations notify nobody.
     """
-    import time
-
     candidates = correlations_repository.count_ja4_candidates()
     if dry_run:
         typer.echo(f"{candidates} attribute(s) would be reprocessed (dry run).")
@@ -1465,20 +1485,13 @@ def backfill_ja4(
 
     typer.echo(f"Reprocessing {candidates} attribute(s)...")
     task_id = correlations_repository.start_ja4_reindex()
-    while True:
-        status = correlations_repository.ja4_reindex_status(task_id)
-        if status["completed"]:
-            break
-        if status["total"]:
-            typer.echo(f"  {status['updated']}/{status['total']}")
-        time.sleep(2)
-
-    for failure in status["failures"][:10]:
-        typer.echo(f"  failed: {failure}", err=True)
+    status = _wait_for_reindex(task_id)
     typer.echo(
         f"{status['updated']} attribute(s) reprocessed, "
         f"{len(status['failures'])} failure(s)."
     )
+    if status["failures"]:
+        raise typer.Exit(1)
 
     if skip_correlations:
         return
@@ -1616,18 +1629,29 @@ def rebuild_indicators(
     )
 
 @app.command()
-def normalise_attributes():
+def normalise_attributes(
+    wait: bool = typer.Option(False, "--wait", help="Wait until it is finished"),
+):
     """Run every existing attribute through the normalisation rules again.
 
     New and edited attributes are normalised as they are written; this applies
     the rules (or changed settings) to what was stored before. Runs in
-    OpenSearch's background and prints the task to follow.
+    OpenSearch's background and prints the task to follow, unless told to wait.
     """
     from app.services import normalisation
 
     normalisation.sync()
     task = normalisation.reapply()
-    typer.echo(f"Normalising attributes in the background: OpenSearch task {task}")
+    if not wait:
+        typer.echo(f"Normalising attributes in the background: OpenSearch task {task}")
+        return
+    status = _wait_for_reindex(task)
+    typer.echo(
+        f"{status['updated']} attribute(s) normalised, "
+        f"{len(status['failures'])} failure(s)."
+    )
+    if status["failures"]:
+        raise typer.Exit(1)
 
 
 if __name__ == "__main__":

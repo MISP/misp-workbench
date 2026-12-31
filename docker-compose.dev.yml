@@ -36,6 +36,10 @@ services:
       timeout: 10s
       retries: 5
   
+  setup-opensearch:
+    volumes:
+      - ./api:/code
+
   api:
     mem_limit: 4g
     build:

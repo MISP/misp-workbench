@@ -12,7 +12,7 @@
 ```bash
 git clone https://github.com/MISP/misp-workbench.git
 cd misp-workbench
-git submodule update --init --remote --recursive
+git submodule update --init
 
 cp .env.dev.dist .env.dev
 cp frontend/.env.dist frontend/.env
@@ -88,7 +88,15 @@ docker compose --env-file=".env" up --build
 
 ---
 
-To upgrade an existing installation, see [Upgrading](upgrading.md).
+## Upgrading
+
+```bash
+scripts/upgrade.sh --dry-run    # check, and show what it would do
+scripts/upgrade.sh
+```
+
+It works for Docker and systemd installs. See [Upgrading](upgrading.md) for what
+it does, its options, and how to run it on a version that doesn't have it yet.
 
 ## Running migrations
 
@@ -108,3 +116,4 @@ Available commands:
 |---|---|
 | `create-organisation <name>` | Create a new organisation |
 | `create-user <email> <pass> --org-name <name> --role-id <id>` | Create a new user |
+| `upgrade` | Migration status, OpenSearch setup, data backfills and checks, see [Upgrading](upgrading.md) |

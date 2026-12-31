@@ -93,42 +93,15 @@ jobs:
         run: poetry install --no-interaction --no-root
 
       - name: Create OpenSearch indices
+        working-directory: api
         run: |
-          OPENSEARCH_URL="http://localhost:9200"
-
-          echo "Waiting for OpenSearch..."
-          for i in $(seq 1 60); do
-            curl -sf "${OPENSEARCH_URL}/_cluster/health?wait_for_status=yellow&timeout=3s" >/dev/null 2>&1 && break
-            if [ "$i" -eq 60 ]; then echo "OpenSearch did not become ready" >&2; exit 1; fi
-            echo "Not ready yet ($i/60), retrying in 3s..."
-            sleep 3
-          done
-
-          echo "Creating ingest pipelines..."
-          for file in opensearch/pipelines/*.json; do
-            NAME=$(basename "$file" .json)
-            echo "  pipeline: $NAME"
-            curl -s -X PUT "${OPENSEARCH_URL}/_ingest/pipeline/${NAME}" \
-              -H "Content-Type: application/json" -d "@${file}"
-          done
-
-          echo "Creating index templates..."
-          for file in opensearch/index-templates/*.json; do
-            NAME=$(basename "$file" .json)
-            echo "  template: $NAME"
-            curl -s -X PUT "${OPENSEARCH_URL}/_index_template/${NAME}" \
-              -H "Content-Type: application/json" -d "@${file}"
-          done
-
-          echo "Creating indices..."
-          for file in opensearch/mappings/*.json; do
-            NAME=$(basename "$file" .json)
-            echo "  index: $NAME"
-            curl -s -X PUT "${OPENSEARCH_URL}/${NAME}" \
-              -H "Content-Type: application/json" -d "@${file}"
-          done
-
-          echo "OpenSearch setup complete."
+          poetry run python -m app.upgrade opensearch --wait 180
+          # A second run must find nothing left to do.
+          poetry run python -m app.upgrade opensearch | grep "OpenSearch is up to date"
+        env:
+          ENVIRONMENT: test
+          OPENSEARCH_HOSTNAME: localhost
+          OPENSEARCH_PORT: 9200
 
       - name: Run DB migrations
         working-directory: api
@@ -219,3 +192,18 @@ jobs:
         with:
           files: ./api/coverage.xml
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  upgrade-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint
+        run: shellcheck scripts/upgrade.sh
+      - name: Check the systemd units
+        run: |
+          sed -i 's|/usr/local/bin/poetry|/bin/true|; s|/opt/misp-workbench/api|/tmp|; /^User=/d' deploy/systemd/*.service
+          systemd-analyze verify deploy/systemd/*.service
+      - name: Test
+        run: |
+          pip install pytest
+          pytest scripts/tests

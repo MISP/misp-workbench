@@ -84,10 +84,12 @@ services:
       - "9200:9200"
       - "9600:9600"
     healthcheck:
+      # Yellow is as good as it gets for a single node: the replicas of its
+      # indices have nowhere to go.
       test:
         [
           "CMD-SHELL",
-          "curl -s --user admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD --cacert /usr/share/opensearch/config/root-ca.pem -X GET https://localhost:9200/_cluster/health?pretty | grep '\"status\" : \"green\"'"
+          "curl -s --user admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD --cacert /usr/share/opensearch/config/root-ca.pem -X GET https://localhost:9200/_cluster/health?pretty | grep -E '\"status\" : \"(green|yellow)\"'"
         ]
       interval: 10s
       timeout: 10s
@@ -99,19 +101,16 @@ services:
       - os_logs:/usr/share/opensearch/logs
 
   setup-opensearch:
-    image: curlimages/curl:latest
+    build:
+      context: ./api
+    # Writes only what differs from ./opensearch. scripts/upgrade.sh runs the
+    # same command, without the Dashboards parts.
+    command: poetry run python -m app.upgrade opensearch --dashboards-user --saved-objects
     depends_on:
       opensearch:
         condition: service_healthy
     volumes:
-      - ./opensearch/mappings:/mappings
-      - ./opensearch/pipelines:/pipelines
-      - ./opensearch/index-patterns:/index-patterns
-      - ./opensearch/index-templates:/index-templates
-      - ./opensearch/visualizations:/visualizations
-      - ./opensearch/dashboards:/dashboards
-      - ./opensearch/entrypoint.sh:/entrypoint.sh
-    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+      - ./opensearch:/opensearch:ro
     environment:
       <<: *default-env
       OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_INITIAL_ADMIN_PASSWORD}
@@ -167,6 +166,7 @@ services:
       - attachments-data:/tmp/attachments
       - garage-creds:/var/lib/misp-workbench/secrets
       - oauth-creds:/var/lib/misp-workbench/oauth-creds
+      - ./opensearch:/opensearch:ro
     networks:
       - backend
       - frontend

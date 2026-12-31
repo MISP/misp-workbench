@@ -267,6 +267,6 @@ rewrite the index.
 
 ## Operational notes
 
-**The chain is rebuilt at API startup.** `setup-opensearch` re-applies every repo-managed pipeline on each stack start, which resets `misp-attributes_servos` to empty. The API re-syncs the chain as it boots, so enabled servos come back on their own. This doubles as the escape hatch: if a servo is misbehaving badly, restarting the stack falls back to the system pipelines until the API syncs again.
+**The chain is rebuilt at API startup.** The API writes `misp-attributes_servos` from the enabled servos as it boots, so a chain that was lost or changed in OpenSearch comes back on its own. `setup-opensearch` only creates it, empty, when it is missing. If a servo is misbehaving, disable it: that takes it out of the chain at once.
 
 **A `servo_*` pipeline with no database row is left alone.** misp-workbench only ever deletes pipelines it knows it created, so a pipeline left behind by a restored database, or created by another tool, shows up at the bottom of the **System pipelines** tab under *Other pipelines* as read-only rather than being cleaned up. That section is only rendered when there is something in it.

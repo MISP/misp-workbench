@@ -53,14 +53,14 @@ Correlation generation also runs as a Celery task and writes results to the `mis
 
 ## Bootstrap
 
-On first startup, an init container (`opensearch/entrypoint.sh`) sets up the cluster:
+On each stack start, an init container (`setup-opensearch`) brings the cluster in line with the files in `opensearch/`. [Upgrades](../../upgrading.md) run the same command, `python -m app.cli upgrade opensearch`, on installs without Docker too:
 
-1. **Ingest pipelines** — creates the attribute enrichment pipeline chain
+1. **Ingest pipelines** — creates or updates the attribute enrichment pipeline chain
 2. **Index templates** — applies default and final pipeline settings to `misp-attributes`
-3. **Indices** — creates all indices with their field mappings
-4. **Saved objects** — imports index patterns, visualizations, and [dashboards](dashboards.md) into OpenSearch Dashboards
+3. **Indices** — creates missing indices, and adds new fields to those that exist
+4. **Saved objects** — imports index patterns, visualizations, and [dashboards](dashboards.md) into OpenSearch Dashboards (only the init container does this; `--saved-objects` on the command line)
 
-Existing resources are skipped so the bootstrap is idempotent.
+Only what differs is written, so running it again changes nothing. A field whose type changed needs a reindex: that is reported, and left alone. The `misp-attributes_servos` and `misp-attributes_normalise` pipelines are created when missing and otherwise left to the API, which manages them.
 
 ## Configuration
 

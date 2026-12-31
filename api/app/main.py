@@ -75,18 +75,18 @@ mcp_app = mcp.mcp.http_app(path="/")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # `setup-opensearch` PUT-overwrites every repo-managed pipeline on each
-    # stack start, which resets the servo chain to empty. `api` only starts
-    # once that container has completed, so re-syncing here puts the enabled
-    # servos back. Failing to reach OpenSearch must not stop the API booting --
-    # ingestion simply falls back to the system pipelines.
+    # `setup-opensearch` creates the servo chain empty when it is missing, such
+    # as on a new cluster. `api` only starts once that container has completed,
+    # so syncing here puts the enabled servos in. Failing to reach OpenSearch
+    # must not stop the API booting -- ingestion simply goes on without them.
     db = SessionLocal()
     try:
         servo_chain.sync_quietly(db)
     finally:
         db.close()
     # The same goes for the normalisation pipeline: the repo copy carries the
-    # default rules, the stored settings may switch some off.
+    # default rules, the stored settings may switch some off. This is also what
+    # brings a new version of the script to an existing cluster.
     normalisation.sync_quietly()
 
     async with mcp_app.lifespan(app):
