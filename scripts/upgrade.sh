@@ -102,7 +102,9 @@ find_repo() {
     fi
   fi
   REPO=$(cd "$REPO" && pwd -P) || die "No such directory"
-  [ -d "$REPO/api" ] && [ -e "$REPO/.git" ] || die "$REPO is not a misp-workbench checkout"
+  if [ ! -d "$REPO/api" ] || [ ! -e "$REPO/.git" ]; then
+    die "$REPO is not a misp-workbench checkout"
+  fi
 
   # As root git would refuse the checkout, and leave root's files behind in it.
   local owner
@@ -340,6 +342,7 @@ check_toolchain() {
   fi
 }
 
+# shellcheck disable=SC2016 # the inner bash expands them
 tcp_open() { timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/$1"' "$1" "$2" 2>/dev/null; }
 
 check_docker() {
